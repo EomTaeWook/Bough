@@ -61,7 +61,7 @@ namespace Bough.App.Views
                         _settingsService.DefaultPullIncludesSubmodulesChanged += OnDefaultPullIncludesSubmodulesChanged;
                     }
                 }
-                UpdatePullDefaultsPresentation();
+                UpdatePullPresentation();
             }
         }
         public GitErrorLocalizer ErrorLocalizer { get; set; }
@@ -92,7 +92,6 @@ namespace Bough.App.Views
                 _settingsService.DefaultPullIncludesSubmodulesChanged += OnDefaultPullIncludesSubmodulesChanged;
             }
             BindIncomingModel();
-            UpdatePullDefaultsPresentation();
         }
 
         private void OnIncomingViewDetached(object sender, VisualTreeAttachmentEventArgs eventArgs)
@@ -153,6 +152,7 @@ namespace Bough.App.Views
             {
                 return;
             }
+            UpdatePullPresentation();
             OutgoingCommitsLabel.Text = string.Empty;
             IncomingCommitsLabel.Text = string.Empty;
             AutoFetchFailureLabel.Text = _stringHelper.GetString("RemoteAutoFetchFailed");
@@ -214,7 +214,6 @@ namespace Bough.App.Views
             AutomationProperties.SetName(FetchButton, _stringHelper.GetString("RemoteFetchAction"));
             AutomationProperties.SetName(FetchMenuButton, _stringHelper.GetString("RemoteFetchMenuAutomation"));
             AutomationProperties.SetName(PushMenuButton, _stringHelper.GetString("RemotePushMenuAutomation"));
-            UpdatePullDefaultsPresentation();
             UpdateIncomingPresentation();
         }
 
@@ -239,10 +238,10 @@ namespace Bough.App.Views
             {
                 return;
             }
-            UpdatePullDefaultsPresentation();
+            UpdatePullPresentation();
         }
 
-        private void UpdatePullDefaultsPresentation()
+        private void UpdatePullPresentation()
         {
             if (StringHelper == null)
             {
@@ -252,8 +251,28 @@ namespace Bough.App.Views
             string strategyName = GetPullStrategyName(GetDefaultPullStrategy());
             string scopeName = GetPullScopeName(GetDefaultPullIncludesSubmodules());
             string defaultAction = StringHelper.Format("RemotePullConfiguredDefaultAutomation", strategyName);
+            string buttonName = StringHelper.Format("RemotePullScopedTitle", defaultAction, scopeName);
             string menuDefaults = StringHelper.Format("RemotePullScopedTitle", strategyName, scopeName);
-            AutomationProperties.SetName(PullButton, StringHelper.Format("RemotePullScopedTitle", defaultAction, scopeName));
+            int incomingCommitCount = 0;
+            if (_boundIncomingModel is { IsLoading: false, HasIncomingCommits: true } model)
+            {
+                incomingCommitCount = model.IncomingCommitCount;
+            }
+
+            bool showCommitCount = incomingCommitCount > 0;
+            PullCommitCountBadge.IsVisible = showCommitCount;
+            if (showCommitCount)
+            {
+                PullCommitCountLabel.Text = incomingCommitCount.ToString(CultureInfo.CurrentCulture);
+                string incomingCommits = StringHelper.Format("RemoteIncomingCommits", incomingCommitCount);
+                buttonName = $"{buttonName}, {incomingCommits}";
+            }
+            else
+            {
+                PullCommitCountLabel.Text = string.Empty;
+            }
+
+            AutomationProperties.SetName(PullButton, buttonName);
             AutomationProperties.SetName(PullMenuButton, StringHelper.Format("RemotePullStrategyMenuAutomation", menuDefaults));
         }
 
