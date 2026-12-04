@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.14 정식 릴리스 게시 완료
+
+- 게시일 2026-12-04 (KST)
+- 태그 및 배포 소스 `170955d2d103fb929772af49424258d512f1ba82`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.14)
+- [Bough-v1.0.14-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-win-x64.exe) · 104340533바이트 · GitHub digest `sha256:f10e7c7ec96eab695f870fe883fc2e52dcf9334dca49b8fb653d29d0a955a4c7`
+- [Bough-v1.0.14-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-osx-arm64.app.zip) · 44710763바이트 · GitHub digest `sha256:ade84c381934d5572ee930b8a7267b21cd1b1d128d8c47ca6cd1d35d4bd53969`
+- [Bough-v1.0.14-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-osx-x64.app.zip) · 46691019바이트 · GitHub digest `sha256:5d2bf6e655abb6d3fd87f8d59d6bdd705d950d3c5adae1720c60b8607baa1f6f`
+
+툴바의 Pull 버튼은 받을 커밋 수를, Push 버튼은 보낼 커밋 수를 표시한다. 0개이거나 확인할 수 없는 경우 배지를 숨긴다.
+
+세 플랫폼의 배포 파일을 제작했다. 별도 테스트·앱 실행·업데이트 설치 확인은 미실시다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.13 정식 릴리스 게시 완료
 
 - 게시일 2026-11-27 (KST)

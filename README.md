@@ -8,7 +8,7 @@ Bough는 로컬 변경과 커밋 이력을 살펴보고 병합 충돌을 해결�
 
 [GitHub Releases](https://github.com/EomTaeWook/Bough/releases)에서 운영체제에 맞는 정식 배포 파일을 받으세요. Git은 별도로 설치해야 하며, .NET 런타임은 배포 파일에 포함되어 있습니다.
 
-최신 정식 릴리스 **v1.0.13** · [Windows x64](https://github.com/EomTaeWook/Bough/releases/download/v1.0.13/Bough-v1.0.13-win-x64.exe) · [Mac Apple Silicon](https://github.com/EomTaeWook/Bough/releases/download/v1.0.13/Bough-v1.0.13-osx-arm64.app.zip) · [Mac Intel](https://github.com/EomTaeWook/Bough/releases/download/v1.0.13/Bough-v1.0.13-osx-x64.app.zip) · [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.13)
+최신 정식 릴리스 **v1.0.14** · [Windows x64](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-win-x64.exe) · [Mac Apple Silicon](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-osx-arm64.app.zip) · [Mac Intel](https://github.com/EomTaeWook/Bough/releases/download/v1.0.14/Bough-v1.0.14-osx-x64.app.zip) · [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.14)
 
 | 운영체제 | 실행 방법 |
 | --- | --- |
