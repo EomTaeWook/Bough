@@ -78,6 +78,12 @@
               <PathIcon Data="{StaticResource BoughIconPush}" Classes="boughIcon" />
               <TextBlock x:Name="PushActionLabel" VerticalAlignment="Center"
                          Foreground="{ReflectionBinding $parent[Button].Foreground}" />
+              <Border x:Name="PushCommitCountBadge" IsVisible="False" IsHitTestVisible="False"
+                      VerticalAlignment="Center" MinWidth="18" Height="18" Padding="5,0" CornerRadius="9"
+                      Background="{DynamicResource BoughBrushAccent}">
+                <TextBlock x:Name="PushCommitCountLabel" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource BoughBrushAccentText}" />
+              </Border>
             </StackPanel>
           </Button>
           <Border Grid.Column="1" Background="{DynamicResource BoughBrushBorder}" />

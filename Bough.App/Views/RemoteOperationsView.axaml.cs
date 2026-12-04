@@ -1,5 +1,6 @@
 using System;
 using System.ComponentModel;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -137,6 +138,7 @@ namespace Bough.App.Views
                 case nameof(RemoteOperationsViewModel.IncomingCommitCount):
                 case nameof(RemoteOperationsViewModel.OutgoingCommitCount):
                 case nameof(RemoteOperationsViewModel.HasUpstream):
+                case nameof(RemoteOperationsViewModel.IsLoading):
                 case nameof(RemoteOperationsViewModel.AutoFetchError):
                 case null:
                 case "":
@@ -154,7 +156,9 @@ namespace Bough.App.Views
             OutgoingCommitsLabel.Text = string.Empty;
             IncomingCommitsLabel.Text = string.Empty;
             AutoFetchFailureLabel.Text = _stringHelper.GetString("RemoteAutoFetchFailed");
-            if (DataContext is not RemoteOperationsViewModel model)
+            RemoteOperationsViewModel model = DataContext as RemoteOperationsViewModel;
+            UpdatePushCommitCountPresentation(model);
+            if (model == null)
             {
                 return;
             }
@@ -175,6 +179,28 @@ namespace Bough.App.Views
             OutgoingCommitsLabel.Text = _stringHelper.Format("RemoteOutgoingCommits", model.OutgoingCommitCount);
             IncomingCommitsLabel.Text = _stringHelper.Format("RemoteIncomingCommits", model.IncomingCommitCount);
         }
+        private void UpdatePushCommitCountPresentation(RemoteOperationsViewModel model)
+        {
+            int outgoingCommitCount = 0;
+            if (model is { IsLoading: false, HasUpstream: true })
+            {
+                outgoingCommitCount = model.OutgoingCommitCount;
+            }
+
+            string pushAction = _stringHelper.GetString("RemotePushAction");
+            PushCommitCountBadge.IsVisible = outgoingCommitCount > 0;
+            if (outgoingCommitCount <= 0)
+            {
+                PushCommitCountLabel.Text = string.Empty;
+                AutomationProperties.SetName(PushButton, pushAction);
+                return;
+            }
+
+            PushCommitCountLabel.Text = outgoingCommitCount.ToString(CultureInfo.CurrentCulture);
+            string outgoingCommits = _stringHelper.Format("RemoteOutgoingCommits", outgoingCommitCount);
+            AutomationProperties.SetName(PushButton, $"{pushAction}, {outgoingCommits}");
+        }
+
         private void RefreshLocalizedLabels()
         {
             if (_stringHelper == null)
@@ -186,11 +212,9 @@ namespace Bough.App.Views
             PullActionLabel.Text = _stringHelper.GetString("RemotePullAction");
             PushActionLabel.Text = _stringHelper.GetString("RemotePushAction");
             AutomationProperties.SetName(FetchButton, _stringHelper.GetString("RemoteFetchAction"));
-            AutomationProperties.SetName(PushButton, _stringHelper.GetString("RemotePushAction"));
             AutomationProperties.SetName(FetchMenuButton, _stringHelper.GetString("RemoteFetchMenuAutomation"));
             AutomationProperties.SetName(PushMenuButton, _stringHelper.GetString("RemotePushMenuAutomation"));
             UpdatePullDefaultsPresentation();
-            UpdateIncomingPresentation();
             UpdateIncomingPresentation();
         }
 
