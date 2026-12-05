@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.15 정식 릴리스 게시 완료
+
+- 게시일 2026-12-06 (KST)
+- 태그 및 배포 소스 `8e45edbd89e2158f599aa34c8beb3961a533a241`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.15)
+- [Bough-v1.0.15-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.15/Bough-v1.0.15-win-x64.exe) · 104340533바이트 · GitHub digest `sha256:7e25fd8a18810dafb6cb588103f50c3944ae05571629f12a64e461c9b4cb4756`
+- [Bough-v1.0.15-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.15/Bough-v1.0.15-osx-arm64.app.zip) · 44709721바이트 · GitHub digest `sha256:26d1bacfa162d2d6012300dee2f0fd46f6af6e78ebdb215d8ee9f5d193cdf63b`
+- [Bough-v1.0.15-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.15/Bough-v1.0.15-osx-x64.app.zip) · 46694705바이트 · GitHub digest `sha256:1291134e6b93501c0d0435e39ada5cde79a9bce7efcf8af7ee2984ac23fd7712`
+
+자동 원격 확인에 실패하면 Pull·Push 배지와 오른쪽 커밋 수를 숨긴다. 수동 Fetch를 안내하고 같은 upstream의 갱신된 상태를 적용한 뒤 커밋 수를 다시 표시한다.
+
+세 플랫폼의 배포 파일을 제작했다. 별도 테스트·앱 실행·원격 작업·업데이트 설치 확인은 미실시다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.14 정식 릴리스 게시 완료
 
 - 게시일 2026-12-04 (KST)
