@@ -153,6 +153,7 @@ namespace Bough.App.Views
                 return;
             }
             UpdatePullPresentation();
+            RemoteCommitCountsPanel.IsVisible = false;
             OutgoingCommitsLabel.Text = string.Empty;
             IncomingCommitsLabel.Text = string.Empty;
             AutoFetchFailureLabel.Text = _stringHelper.GetString("RemoteAutoFetchFailed");
@@ -166,6 +167,12 @@ namespace Bough.App.Views
             {
                 return;
             }
+            if (model.HasAutoFetchError)
+            {
+                return;
+            }
+
+            RemoteCommitCountsPanel.IsVisible = true;
             if (model.OutgoingCommitCount < 0)
             {
                 OutgoingCommitsLabel.Text = _stringHelper.GetString("RemoteAheadBehindUnavailable");
@@ -182,7 +189,7 @@ namespace Bough.App.Views
         private void UpdatePushCommitCountPresentation(RemoteOperationsViewModel model)
         {
             int outgoingCommitCount = 0;
-            if (model is { IsLoading: false, HasUpstream: true })
+            if (model is { IsLoading: false, HasUpstream: true, HasAutoFetchError: false })
             {
                 outgoingCommitCount = model.OutgoingCommitCount;
             }

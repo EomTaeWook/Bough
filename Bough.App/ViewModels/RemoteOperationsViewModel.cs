@@ -62,7 +62,7 @@ namespace Bough.App.ViewModels
         private bool _isLoading;
         private bool _prune;
         private bool _showPullStrategies;
-        private Exception _autoFetchError;
+        private (Exception Error, GitRemoteState State) _autoFetchFailure;
         private IReadOnlyList<GitTag> _tagPushCandidates;
         private LocalizedText _tagPushCandidatesStatus;
 
@@ -89,26 +89,27 @@ namespace Bough.App.ViewModels
         internal int ReadVersion { get { return _executionPresenter.ReadVersion; } }
         public Exception AutoFetchError
         {
-            get { return _autoFetchError; }
+            get { return _autoFetchFailure.Error; }
             internal set
             {
-                if (SetProperty(ref _autoFetchError, value) == true)
+                GitRemoteState state = value == null ? null : _state;
+                if (SetProperty(ref _autoFetchFailure, (value, state)) == true)
                 {
                     OnPropertyChanged(nameof(HasAutoFetchError));
                     OnPropertyChanged(nameof(HasIncomingCommits));
                 }
             }
         }
-        public bool HasAutoFetchError { get { return _autoFetchError != null; } }
+        public bool HasAutoFetchError { get { return AutoFetchError != null; } }
         public bool HasIncomingCommits { get { return _state != null && _state.HasUpstream == true && _state.Behind > 0 && HasAutoFetchError == false; } }
         public int IncomingCommitCount { get { return _state?.Behind ?? -1; } }
         public int OutgoingCommitCount { get { return _state?.Ahead ?? -1; } }
         public bool HasOutgoingCommits { get { return OutgoingCommitCount > 0; } }
         internal bool HasOperationFeedback { get { return LastOperationOutcome != RemoteOperationOutcome.None; } }
 
-        internal bool ApplyAutoFetchState(GitRepository repository, int readVersion, GitRemoteState state)
+        internal bool ApplyAutoFetchState(GitRepository repository, int readVersion, GitRemoteState state, bool confirmsUpstream = false)
         {
-            return _executionPresenter.ApplyAutoFetchState(repository, readVersion, state);
+            return _executionPresenter.ApplyAutoFetchState(repository, readVersion, state, confirmsUpstream);
         }
         internal bool PullStrategiesRequested
         {
@@ -131,7 +132,6 @@ namespace Bough.App.ViewModels
         internal void BeginOperationFeedback(RemoteOperationKind kind)
         {
             _executionPresenter.BeginOperationFeedback();
-            AutoFetchError = null;
             LastOperationOutcome = RemoteOperationOutcome.Running;
             SetLocalizedStatusText(new LocalizedText("RemoteOperationFeedback", new LocalizedText(GetOperationActionKey(kind)), _operationOutcomeTextLocalization, new LocalizedText("RemoteLoadingState")));
         }
@@ -445,7 +445,22 @@ namespace Bough.App.ViewModels
             _tagPushCandidates = null;
             _tagPushCandidatesStatus = null;
             OnPropertyChanged(nameof(RemoteState));
-            AutoFetchError = null;
+            GitRemoteState failedState = _autoFetchFailure.State;
+            if (repository == null)
+            {
+                AutoFetchError = null;
+            }
+            else if (failedState != null)
+            {
+                if (_selectedRemotesByRepository.Comparer.Equals(repository.RootPath, failedState.RepositoryRoot) == false)
+                {
+                    AutoFetchError = null;
+                }
+                else if (repository.CurrentBranch != failedState.BranchName)
+                {
+                    AutoFetchError = null;
+                }
+            }
             _remotes.Clear();
             SelectedRemote = selectedRemote;
             _showPullStrategies = false;
@@ -556,9 +571,54 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(ShowPullStrategies));
         }
 
-        internal void ApplyState(GitRemoteState state)
+        internal static bool ConfirmsUpstream(GitRemoteState fetchedState, GitRemoteState refreshedState)
+        {
+            if (refreshedState.HasUpstream == false)
+            {
+                return false;
+            }
+            if (refreshedState.Ahead < 0)
+            {
+                return false;
+            }
+            if (refreshedState.Behind < 0)
+            {
+                return false;
+            }
+            return MatchesUpstream(fetchedState, refreshedState);
+        }
+
+        private static bool MatchesUpstream(GitRemoteState expected, GitRemoteState current)
+        {
+            if (expected.BranchName != current.BranchName)
+            {
+                return false;
+            }
+            if (expected.UpstreamRemote != current.UpstreamRemote)
+            {
+                return false;
+            }
+            if (expected.UpstreamBranch != current.UpstreamBranch)
+            {
+                return false;
+            }
+            return expected.UpstreamName == current.UpstreamName;
+        }
+
+        internal void ApplyState(GitRemoteState state, bool confirmsUpstream = false)
         {
             _state = state;
+            if (confirmsUpstream)
+            {
+                AutoFetchError = null;
+            }
+            else if (_autoFetchFailure.State is GitRemoteState failedState)
+            {
+                if (MatchesUpstream(failedState, state) == false)
+                {
+                    AutoFetchError = null;
+                }
+            }
             _tagPushCandidates = null;
             _tagPushCandidatesStatus = null;
             _remotes.Clear();

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -54,7 +55,6 @@ namespace Bough.App.Presenters
         {
             _generation++;
             _cancellation?.Cancel();
-            _model.RemoteOperations.AutoFetchError = null;
             if (_started == false)
             {
                 return;
@@ -387,7 +387,12 @@ namespace Bough.App.Presenters
                 {
                     return;
                 }
-                if (_model.RemoteOperations.ApplyAutoFetchState(repository, readVersion, refreshed) == false)
+                bool confirmsUpstream = false;
+                if (result.SucceededRemotes.Contains(state.UpstreamRemote, StringComparer.Ordinal))
+                {
+                    confirmsUpstream = RemoteOperationsViewModel.ConfirmsUpstream(state, refreshed);
+                }
+                if (_model.RemoteOperations.ApplyAutoFetchState(repository, readVersion, refreshed, confirmsUpstream) == false)
                 {
                     return;
                 }

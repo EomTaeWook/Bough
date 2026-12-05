@@ -63,15 +63,17 @@ namespace Bough.App.ViewModels.Models
 
     public class RemoteOperationStateSnapshot
     {
-        public RemoteOperationStateSnapshot(GitRepository repository, GitRemoteState state)
+        public RemoteOperationStateSnapshot(GitRepository repository, GitRemoteState state, bool confirmsUpstream = false)
         {
             ArgumentNullException.ThrowIfNull(repository);
             ArgumentNullException.ThrowIfNull(state);
             Repository = repository;
             State = state;
+            ConfirmsUpstream = confirmsUpstream;
         }
 
         public GitRepository Repository { get; }
         public GitRemoteState State { get; }
+        internal bool ConfirmsUpstream { get; }
     }
 }

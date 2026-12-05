@@ -106,7 +106,7 @@
         <TextBlock Grid.Column="1" Text="{Binding UpstreamText}" FontSize="12" Foreground="{DynamicResource BoughBrushTextMuted}"
                    MaxWidth="220" TextTrimming="CharacterEllipsis" />
       </Grid>
-      <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" IsVisible="{Binding HasUpstream}">
+      <WrapPanel x:Name="RemoteCommitCountsPanel" Orientation="Horizontal" HorizontalAlignment="Right" IsVisible="False">
         <TextBlock x:Name="OutgoingCommitsLabel" Classes.hasChanges="{Binding HasOutgoingCommits}" Margin="0,0,8,0"
                    FontSize="14" FontWeight="SemiBold" />
         <TextBlock x:Name="IncomingCommitsLabel" Classes.hasChanges="{Binding HasIncomingCommits}"

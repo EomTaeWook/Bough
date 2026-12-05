@@ -51,7 +51,7 @@ namespace Bough.App.Presenters
         }
         internal int ReadVersion { get { return _requestVersion; } }
 
-        internal bool ApplyAutoFetchState(GitRepository repository, int readVersion, GitRemoteState state)
+        internal bool ApplyAutoFetchState(GitRepository repository, int readVersion, GitRemoteState state, bool confirmsUpstream)
         {
             if (readVersion != _requestVersion)
             {
@@ -65,8 +65,7 @@ namespace Bough.App.Presenters
             {
                 return false;
             }
-            _model.ApplyState(state);
-            _model.AutoFetchError = null;
+            _model.ApplyState(state, confirmsUpstream);
             return true;
         }
 
@@ -164,8 +163,7 @@ namespace Bough.App.Presenters
             _loadCancellation?.Cancel();
             _model.IsLoading = false;
             _model.CurrentRepository = snapshot.Repository;
-            _model.ApplyState(snapshot.State);
-            _model.AutoFetchError = null;
+            _model.ApplyState(snapshot.State, snapshot.ConfirmsUpstream);
             _model.LatestOperationStateSnapshot = snapshot;
             if (_model.HasOperationFeedback == false)
             {
@@ -261,6 +259,7 @@ namespace Bough.App.Presenters
             return await RunAsync(progress, async (repository, state, token) =>
             {
                 GitFetchResult result = await _service.FetchAsync(repository, state, remote, fetchAll, prune, token);
+                bool fetchedUpstream = result.SucceededRemotes.Contains(state.UpstreamRemote, StringComparer.Ordinal);
                 string succeeded = string.Join(", ", result.SucceededRemotes);
                 List<string> changed = new(result.UpdatedReferences);
                 foreach (string removed in result.RemovedReferences)
@@ -288,11 +287,11 @@ namespace Bough.App.Presenters
                     message += _strings.Format("RemoteFetchFailures", string.Join("; ", failures));
                     if (result.SucceededRemotes.Count > 0)
                     {
-                        return new OperationExecutionResult(new LocalizedText("RemoteFetchFailedSummary", string.Join(", ", result.FailedRemotes.Select(failure => failure.Remote))), RemoteOperationOutcome.PartiallySucceeded, message);
+                        return new OperationExecutionResult(new LocalizedText("RemoteFetchFailedSummary", string.Join(", ", result.FailedRemotes.Select(failure => failure.Remote))), RemoteOperationOutcome.PartiallySucceeded, message, fetchedUpstream: fetchedUpstream);
                     }
                     return new OperationExecutionResult(new LocalizedText("RemoteFetchFailedSummary", string.Join(", ", result.FailedRemotes.Select(failure => failure.Remote))), RemoteOperationOutcome.Failed, message);
                 }
-                return new OperationExecutionResult(new LocalizedText("RemoteFetchResult", succeeded, updated), RemoteOperationOutcome.Succeeded);
+                return new OperationExecutionResult(new LocalizedText("RemoteFetchResult", succeeded, updated), RemoteOperationOutcome.Succeeded, fetchedUpstream: fetchedUpstream);
             });
         }
 
@@ -334,10 +333,15 @@ namespace Bough.App.Presenters
             return await RunAsync(_strings.Format("RemotePullingFrom", remote, branch), async (repository, state, token) =>
             {
                 LocalizedText parentCompletion = new("RemotePullCompleted", FormatStrategy(strategy), remote, branch);
+                bool fetchedUpstream = remote == state.UpstreamRemote;
+                if (branch != state.UpstreamBranch)
+                {
+                    fetchedUpstream = false;
+                }
                 if (includeSubmodules == false)
                 {
                     await _service.PullWithProgressAsync(repository, state, remote, branch, strategy, progress, token);
-                    return new OperationExecutionResult(parentCompletion, RemoteOperationOutcome.Succeeded);
+                    return new OperationExecutionResult(parentCompletion, RemoteOperationOutcome.Succeeded, fetchedUpstream: fetchedUpstream);
                 }
 
                 string operationName = _strings.GetString("RemotePullScopeSubmodules");
@@ -402,8 +406,9 @@ namespace Bough.App.Presenters
                 {
                     summary = new LocalizedText("RemotePullSubmodulesCanceled", summary);
                     outcome = RemoteOperationOutcome.PartiallySucceeded;
+                    fetchedUpstream = false;
                 }
-                return new OperationExecutionResult(summary, outcome, string.Join(Environment.NewLine + Environment.NewLine, diagnostics), lines, result.SubmodulesCanceled);
+                return new OperationExecutionResult(summary, outcome, string.Join(Environment.NewLine + Environment.NewLine, diagnostics), lines, result.SubmodulesCanceled, fetchedUpstream);
             }, cancellationToken);
         }
 
@@ -662,9 +667,17 @@ namespace Bough.App.Presenters
                 {
                     return false;
                 }
+                bool confirmsUpstream = false;
+                if (completedResult.FetchedUpstream)
+                {
+                    if (cancellation.IsCancellationRequested == false)
+                    {
+                        confirmsUpstream = RemoteOperationsViewModel.ConfirmsUpstream(state, updatedState);
+                    }
+                }
                 _model.CurrentRepository = updated;
-                _model.ApplyState(updatedState);
-                _model.LatestOperationStateSnapshot = new RemoteOperationStateSnapshot(updated, updatedState);
+                _model.ApplyState(updatedState, confirmsUpstream);
+                _model.LatestOperationStateSnapshot = new RemoteOperationStateSnapshot(updated, updatedState, confirmsUpstream);
                 _model.SetLocalizedStatusText(completedResult.Message);
                 _model.LastOperationOutcome = completedResult.Outcome;
                 if (completedResult.Outcome == RemoteOperationOutcome.NoNewCommits)
@@ -873,13 +886,14 @@ namespace Bough.App.Presenters
 
         private class OperationExecutionResult
         {
-            public OperationExecutionResult(LocalizedText message, RemoteOperationOutcome outcome, string details = "", IReadOnlyList<LocalizedText> detailLines = null, bool submoduleWorkCanceled = false)
+            public OperationExecutionResult(LocalizedText message, RemoteOperationOutcome outcome, string details = "", IReadOnlyList<LocalizedText> detailLines = null, bool submoduleWorkCanceled = false, bool fetchedUpstream = false)
             {
                 Message = message;
                 Outcome = outcome;
                 Details = details;
                 DetailLines = detailLines;
                 SubmoduleWorkCanceled = submoduleWorkCanceled;
+                FetchedUpstream = fetchedUpstream;
             }
 
             public LocalizedText Message { get; }
@@ -887,6 +901,7 @@ namespace Bough.App.Presenters
             public string Details { get; }
             public IReadOnlyList<LocalizedText> DetailLines { get; }
             public bool SubmoduleWorkCanceled { get; }
+            public bool FetchedUpstream { get; }
         }
     }
 }
