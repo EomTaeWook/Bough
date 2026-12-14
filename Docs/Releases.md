@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.16 정식 릴리스 게시 완료
+
+- 게시일 2026-12-14 (KST)
+- 태그 및 배포 소스 `0b736192c02f6f2f97bd6a5ee635e73d2d6531ed`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.16)
+- [Bough-v1.0.16-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.16/Bough-v1.0.16-win-x64.exe) · 104361013바이트 · GitHub digest `sha256:8718d8b3a50659d77dcc42a4492603037e143505d0779d05664429fd12753365`
+- [Bough-v1.0.16-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.16/Bough-v1.0.16-osx-arm64.app.zip) · 44725149바이트 · GitHub digest `sha256:5cd2687cf59f774691680b0110f65369f221859fa4bf9fdc4f7bac55649b6d11`
+- [Bough-v1.0.16-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.16/Bough-v1.0.16-osx-x64.app.zip) · 46733008바이트 · GitHub digest `sha256:a22aedcd64a1b4c3c6d41602933887f51b74bab7523eb328f84784dd059e46fb`
+
+저장소의 Excel→JSON 및 JSON→C# 변환 도구를 갱신했다. C# 생성 설정에 `Definition` 클래스 이름 접미사를 추가했다.
+
+세 플랫폼의 배포 파일을 제작했다. 별도 테스트·앱 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.15 정식 릴리스 게시 완료
 
 - 게시일 2026-12-06 (KST)
