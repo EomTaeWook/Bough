@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.17 정식 릴리스 게시 완료
+
+- 게시일 2026-12-16 (KST)
+- 태그 및 배포 소스 `b7c9dafe6b25c8521e5656d35739307d798118c0`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.17)
+- [Bough-v1.0.17-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.17/Bough-v1.0.17-win-x64.exe) · 104365109바이트 · GitHub digest `sha256:5221428b0d3a10eb479e396725456416524365fe07f66cf8f67bead8fc271034`
+- [Bough-v1.0.17-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.17/Bough-v1.0.17-osx-arm64.app.zip) · 44727005바이트 · GitHub digest `sha256:1eda13d5fee5382bbaced3e847606a9b8df5c579e2fa1dcc4e09de36134e8b58`
+- [Bough-v1.0.17-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.17/Bough-v1.0.17-osx-x64.app.zip) · 46734867바이트 · GitHub digest `sha256:46b91cd0dd0918bee2d03fada4ec7565567e24291e12326b0f09ac3b2c034953`
+
+상위 저장소만 먼저 Pull한 뒤 **서브모듈까지**로 다시 Pull하면 여러 단계 뒤처진 하위 커밋도 같은 경로의 과거 지정 이력에서 찾는다. 이 경우 하위 저장소가 깨끗한 detached HEAD 상태이고 현재 커밋이 지정 커밋의 조상일 때만 갱신한다.
+
+세 플랫폼의 배포 파일을 제작했다. 별도 테스트·앱 실행·실제 서브모듈 Pull·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.16 정식 릴리스 게시 완료
 
 - 게시일 2026-12-14 (KST)
