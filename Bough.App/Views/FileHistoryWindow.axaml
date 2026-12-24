@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:vm="using:Bough.App.ViewModels" xmlns:models="using:Bough.App.ViewModels.Models"
+        xmlns:vm="using:Bough.App.ViewModels" xmlns:models="using:Bough.App.ViewModels.Models" xmlns:controls="using:Bough.App.Controls"
         x:Class="Bough.App.Views.FileHistoryWindow" x:DataType="vm:FileHistoryViewModel"
         Width="1200" Height="760" MinWidth="900" MinHeight="540" CanResize="True" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource BoughBrushCanvas}" Foreground="{DynamicResource BoughBrushText}" FontSize="14">
@@ -19,10 +19,6 @@
     <Style Selector="Border.diffLine.diffAdded"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffAddedSurface}" /></Style>
     <Style Selector="Border.diffLine.diffRemoved"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffRemovedSurface}" /></Style>
     <Style Selector="Border.diffLine.diffHunk"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffHunkSurface}" /></Style>
-    <Style Selector="SelectableTextBlock.diffCode"><Setter Property="Foreground" Value="{DynamicResource BoughBrushText}" /></Style>
-    <Style Selector="SelectableTextBlock.diffCode.diffAdded"><Setter Property="Foreground" Value="{DynamicResource BoughBrushDiffAdded}" /></Style>
-    <Style Selector="SelectableTextBlock.diffCode.diffRemoved"><Setter Property="Foreground" Value="{DynamicResource BoughBrushDiffRemoved}" /></Style>
-    <Style Selector="SelectableTextBlock.diffCode.diffHunk"><Setter Property="Foreground" Value="{DynamicResource BoughBrushDiffHunk}" /></Style>
   </Window.Styles>
   <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="16">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -87,20 +83,26 @@
           </StackPanel>
           <TextBlock x:Name="DiffMessage" Grid.Row="2" Margin="12,0,12,8" FontSize="12" TextWrapping="Wrap" />
           <ScrollViewer x:Name="DiffScroller" Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding DiffLines}" MinWidth="{Binding Bounds.Width, ElementName=DiffScroller, x:CompileBindings=False}">
-              <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:HistoryDiffLineItem">
-                  <Border Classes="diffLine" Classes.diffAdded="{Binding IsAdded}" Classes.diffRemoved="{Binding IsRemoved}" Classes.diffHunk="{Binding IsHunk}" MinHeight="22">
-                    <Grid ColumnDefinitions="50,50,*" ColumnSpacing="8" Margin="8,0">
-                      <TextBlock Text="{Binding OldNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
-                      <TextBlock Grid.Column="1" Text="{Binding NewNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
-                      <SelectableTextBlock Grid.Column="2" Classes="diffCode" Classes.diffAdded="{Binding IsAdded}" Classes.diffRemoved="{Binding IsRemoved}" Classes.diffHunk="{Binding IsHunk}"
-                                           Text="{Binding Text}" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="22" TextWrapping="NoWrap" />
-                    </Grid>
-                  </Border>
-                </DataTemplate>
-              </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <Grid MinWidth="{Binding Bounds.Width, ElementName=DiffScroller, x:CompileBindings=False}">
+              <ItemsControl ItemsSource="{Binding DiffLines}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:HistoryDiffLineItem">
+                    <Border Classes="diffLine" Classes.diffAdded="{Binding IsAdded}" Classes.diffRemoved="{Binding IsRemoved}" Classes.diffHunk="{Binding IsHunk}" Height="22">
+                      <Grid ColumnDefinitions="50,50,*" ColumnSpacing="8" Margin="8,0">
+                        <TextBlock Text="{Binding OldNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
+                        <TextBlock Grid.Column="1" Text="{Binding NewNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <controls:HistoryDiffTextBlock Lines="{Binding DiffLines}" Margin="124,0,8,0"
+                                             FontSize="14" FontFamily="Cascadia Mono, Menlo, monospace"
+                                             LineHeight="22" TextWrapping="NoWrap"
+                                             Foreground="{DynamicResource BoughBrushText}"
+                                             SelectionBrush="{DynamicResource BoughBrushSelection}"
+                                             SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}" />
+            </Grid>
           </ScrollViewer>
         </Grid>
       </Border>
