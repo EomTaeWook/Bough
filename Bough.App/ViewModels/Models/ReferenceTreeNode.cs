@@ -46,6 +46,19 @@ namespace Bough.App.ViewModels.Models
         public string CurrentBranchText { get; private set; }
         public string AccessibleLabel { get; private set; }
         public bool IsStashSection { get { return Kind == ReferenceTreeNodeKind.Section && Key == "stashes"; } }
+        public bool IsRemoteSection
+        {
+            get
+            {
+                if (Kind != ReferenceTreeNodeKind.Section)
+                {
+                    return false;
+                }
+
+                return Key == "remotes";
+            }
+        }
+
         public bool IsSubmoduleSection
         {
             get
@@ -63,6 +76,21 @@ namespace Bough.App.ViewModels.Models
         {
             get
             {
+                if (IsBranchSection == true)
+                {
+                    return false;
+                }
+
+                if (IsTagSection == true)
+                {
+                    return false;
+                }
+
+                if (IsRemoteSection == true)
+                {
+                    return false;
+                }
+
                 if (IsStashSection == true)
                 {
                     return false;

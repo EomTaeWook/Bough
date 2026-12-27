@@ -1672,6 +1672,13 @@ namespace Bough.App.ViewModels
                 StatusMessage = status.GetText(_stringHelper);
                 _tagPushStatus = status;
             }
+            else
+            {
+                if (_repository == null)
+                {
+                    StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
+                }
+            }
             foreach (ReferenceTreeNode root in _treeRoots)
             {
                 RefreshTreeLocalization(root);

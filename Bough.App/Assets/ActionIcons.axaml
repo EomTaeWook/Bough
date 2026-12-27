@@ -25,4 +25,7 @@
   <StreamGeometry x:Key="BoughIconFetch">M20 3 V9 H14 L16.3 6.7 A7 7 0 0 0 5 12 H3 A9 9 0 0 1 17.7 5.3 Z M4 21 V15 H10 L7.7 17.3 A7 7 0 0 0 19 12 H21 A9 9 0 0 1 6.3 18.7 Z</StreamGeometry>
   <StreamGeometry x:Key="BoughIconPull">M11 3 H13 V12 L17 8 L18.5 9.5 L12 16 L5.5 9.5 L7 8 L11 12 Z M3 15 H5 V19 H19 V15 H21 V21 H3 Z</StreamGeometry>
   <StreamGeometry x:Key="BoughIconPush">M12 3 L18.5 9.5 L17 11 L13 7 V16 H11 V7 L7 11 L5.5 9.5 Z M3 15 H5 V19 H19 V15 H21 V21 H3 Z</StreamGeometry>
+  <StreamGeometry x:Key="BoughIconBranch">F0 M7 2 A4 4 0 0 1 8 9.9 V14.1 A4 4 0 1 1 6 14.1 V9.9 A4 4 0 0 1 7 2 Z M7 4 A2 2 0 1 0 7 8 A2 2 0 1 0 7 4 Z M7 16 A2 2 0 1 0 7 20 A2 2 0 1 0 7 16 Z M18 2 A4 4 0 0 1 19 9.9 V11 C19 15 16 18 12 18 V16 C15 16 17 14 17 11 V9.9 A4 4 0 0 1 18 2 Z M18 4 A2 2 0 1 0 18 8 A2 2 0 1 0 18 4 Z</StreamGeometry>
+  <StreamGeometry x:Key="BoughIconTag">F0 M2 2 H11 L22 13 L13 22 L2 11 Z M4 4 V10.2 L13 19.2 L19.2 13 L10.2 4 Z M7.5 5.8 A1.7 1.7 0 1 1 7.5 9.2 A1.7 1.7 0 1 1 7.5 5.8 Z</StreamGeometry>
+  <StreamGeometry x:Key="BoughIconRemote">F0 M7 17 H18 A3 3 0 0 0 18 11 H16.3 L16 9.5 A4.1 4.1 0 0 0 8 9.5 L7.7 11 H7 A3 3 0 1 0 7 17 Z M7 19 A5 5 0 0 1 6 9.1 A6.2 6.2 0 0 1 18 9 A5 5 0 0 1 18 19 Z</StreamGeometry>
 </ResourceDictionary>

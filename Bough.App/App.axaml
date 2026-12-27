@@ -57,6 +57,7 @@
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="Padding" Value="12,4" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button:pointerover:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource BoughBrushSelection}" />
@@ -129,6 +130,9 @@
     <Style Selector="Button:focus-visible">
       <Setter Property="BorderBrush" Value="{DynamicResource BoughBrushFocus}" />
     </Style>
+    <Style Selector="Button:focus-visible:not(:disabled) /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource BoughBrushFocus}" />
+    </Style>
     <Style Selector="TabItem">
       <Setter Property="Background" Value="{DynamicResource BoughBrushSurface}" />
       <Setter Property="Foreground" Value="{DynamicResource BoughBrushTextMuted}" />
@@ -195,9 +199,9 @@
       <Setter Property="Foreground" Value="{DynamicResource BoughBrushText}" />
       <Setter Property="CornerRadius" Value="6" />
     </Style>
-    <Style Selector="MenuItem:pointerover">
-      <Setter Property="Background" Value="{DynamicResource BoughBrushSelection}" />
-      <Setter Property="Foreground" Value="{DynamicResource BoughBrushSelectionText}" />
+    <Style Selector="MenuItem:pointerover:not(:disabled)">
+      <Setter Property="Background" Value="{DynamicResource BoughBrushRaised}" />
+      <Setter Property="Foreground" Value="{DynamicResource BoughBrushText}" />
     </Style>
     <Style Selector="ToolTip">
       <Setter Property="Background" Value="{DynamicResource BoughBrushRaised}" />

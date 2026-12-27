@@ -585,7 +585,7 @@ namespace Bough.App.Views
             body.Children.Add(progress);
             body.Children.Add(error);
             ScrollViewer scroll = new() { Content = body, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto };
-            StackPanel buttons = CreateButtons(cancel, delete);
+            WrapPanel buttons = CreateButtons(cancel, delete);
             Grid.SetRow(buttons, 1);
             content.Children.Add(scroll);
             content.Children.Add(buttons);
@@ -1145,7 +1145,7 @@ namespace Bough.App.Views
             return content;
         }
 
-        private static StackPanel CreateButtons(Button cancel, Button confirm)
+        private static WrapPanel CreateButtons(Button cancel, Button confirm)
         {
             cancel.CornerRadius = new CornerRadius(6);
             confirm.CornerRadius = new CornerRadius(6);
@@ -1184,7 +1184,7 @@ namespace Bough.App.Views
                 }
                 ApplyPrimaryButtonColors(dialog, confirm, true);
             };
-            StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+            WrapPanel buttons = new() { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
             buttons.Children.Add(cancel);
             buttons.Children.Add(confirm);
             return buttons;

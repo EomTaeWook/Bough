@@ -28,7 +28,7 @@
       <TextBlock x:Name="DirectoryPathHint" FontSize="12" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
     </StackPanel>
     <TextBlock x:Name="Description" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
-    <ListBox x:Name="FilesList" MinHeight="96" MaxHeight="180" Background="{DynamicResource BoughBrushInset}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="1" CornerRadius="8">
+    <ListBox x:Name="FilesList" MinHeight="96" MaxHeight="180" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource BoughBrushInset}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="1" CornerRadius="8">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="git:GitIgnoreEntry">
           <StackPanel Margin="12,6" Spacing="4">
@@ -42,9 +42,9 @@
     <TextBlock x:Name="ErrorText" Foreground="{DynamicResource BoughBrushError}" TextWrapping="Wrap" IsVisible="False" />
     </StackPanel>
     </ScrollViewer>
-    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+    <WrapPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" ItemSpacing="8" LineSpacing="8">
       <Button x:Name="CancelButton" Click="CancelClicked" IsCancel="True" />
       <Button x:Name="ConfirmButton" Click="ConfirmClicked" Classes="primary" />
-    </StackPanel>
+    </WrapPanel>
   </Grid>
 </Window>

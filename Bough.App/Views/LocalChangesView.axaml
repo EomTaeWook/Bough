@@ -111,7 +111,7 @@
                 <ColumnDefinition Width="*" MinWidth="0" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="{Binding StagedHeadingText}" Foreground="{DynamicResource BoughBrushTextMuted}" FontWeight="Bold" VerticalAlignment="Center" MinWidth="0"
+              <TextBlock Text="{Binding StagedHeadingText}" Foreground="{DynamicResource BoughBrushText}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="0"
                          TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding StagedHeadingText}" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button Classes="fileSectionAction" Command="{Binding UnstageSelectedCommand}"
@@ -149,7 +149,7 @@
                 <ColumnDefinition Width="*" MinWidth="0" />
                 <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
-              <TextBlock Text="{Binding UnstagedHeadingText}" Foreground="{DynamicResource BoughBrushTextMuted}" FontWeight="Bold" VerticalAlignment="Center" MinWidth="0"
+              <TextBlock Text="{Binding UnstagedHeadingText}" Foreground="{DynamicResource BoughBrushText}" FontWeight="SemiBold" VerticalAlignment="Center" MinWidth="0"
                          TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding UnstagedHeadingText}" />
               <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button Classes="fileSectionAction" Command="{Binding StageSelectedCommand}"
@@ -187,7 +187,7 @@
         </Border>
 
         <Border Grid.Row="3" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,1,0,0" Padding="12,8" IsVisible="{Binding HasConflicts}">
-        <Grid RowDefinitions="Auto,Auto,Auto">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
           <TextBlock Text="{Binding ConflictsHeadingText}" Foreground="{DynamicResource BoughBrushError}" FontWeight="Bold" />
           <ListBox Grid.Row="1" ItemsSource="{Binding ConflictFiles}" SelectedItem="{Binding SelectedConflictFile, Mode=TwoWay}"
                    MaxHeight="115" Background="Transparent" BorderThickness="0">
@@ -210,7 +210,7 @@
       <Grid Grid.Column="2" RowDefinitions="Auto,*" Background="{DynamicResource BoughBrushInset}">
         <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,0,1" Padding="12,8">
           <StackPanel Spacing="8">
-            <TextBlock Text="{Binding PreviewDescription}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
+            <SelectableTextBlock Text="{Binding PreviewDescription}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
             <Button x:Name="PreviewSelectionButton" Content="{Binding PreviewSelectionActionText}" Click="PreviewSelectionClicked"
                     IsVisible="{Binding HasPreviewHunks}" IsEnabled="{Binding HasSelectedChangeLines, ElementName=PreviewCode, x:CompileBindings=False}"
                     MinHeight="32" HorizontalAlignment="Left" ToolTip.Tip="{Binding PreviewSelectionHintText}"
@@ -260,7 +260,7 @@
           <TextBox x:Name="CommitMessageInput" Grid.Row="0" Text="{Binding CommitMessage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                    PlaceholderText="{Binding CommitMessagePlaceholderText}" IsEnabled="{Binding IsCommitMessageEditable}"
                    AcceptsReturn="True" TextWrapping="Wrap" MinHeight="0"
-                   CornerRadius="6" Background="{DynamicResource BoughBrushInput}"
+                   CornerRadius="6" Background="{DynamicResource BoughBrushInput}" Padding="12,8"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" />
           <ScrollViewer Grid.Row="1" MaxHeight="34" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <TextBlock x:Name="CommitHintText" Text="{Binding CommitHint}" FontSize="12" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
@@ -271,7 +271,7 @@
             <TextBlock Text="{Binding AmendPreviousCommitText}" TextWrapping="Wrap" />
           </CheckBox>
           <Button x:Name="CommitActionButton" Grid.Column="1" Content="{Binding CommitButtonText}" Command="{Binding CommitCommand}"
-                  Classes="primary" VerticalAlignment="Center" />
+                  Classes="primary" MinWidth="96" VerticalAlignment="Center" />
         </Grid>
       </Grid>
     </Grid>
