@@ -24,6 +24,7 @@ namespace Bough.App.ViewModels
     public class MainWindowViewModel : ViewModelBase, IStashMutationCompletion, IConflictStageCompletion
     {
         private readonly GitRepositoryService _repositoryService;
+        private readonly GitSettingsService _settingsService;
         private readonly GitOperationQueue _operationQueue;
         private readonly StringHelper _stringHelper;
         private readonly GitErrorLocalizer _errorLocalizer;
@@ -68,6 +69,7 @@ namespace Bough.App.ViewModels
         public MainWindowViewModel(GitRepositoryService repositoryService, GitCommitActionService actionService, GitOperationQueue operationQueue, MainWindowChildren children, ConflictResolutionViewModel conflicts, RepositoryListViewModel repositoryList, StringHelper stringHelper, GitErrorLocalizer errorLocalizer, GitSettingsService settingsService, GitRemoteOperationService remoteService)
         {
             _repositoryService = repositoryService;
+            _settingsService = settingsService;
             _operationQueue = operationQueue;
             _stringHelper = stringHelper;
             _errorLocalizer = errorLocalizer;
@@ -140,6 +142,7 @@ namespace Bough.App.ViewModels
 
         public event Action<string> ConflictWindowRequested;
         public event Action ConflictResolutionCompleted;
+        internal Func<GitRepository, int, Task<bool>> PushAfterCommitRequestedAsync { get; set; }
 
         internal void StartAutoFetch()
         {
@@ -1459,6 +1462,7 @@ namespace Bough.App.ViewModels
                 completionMessage = _stringHelper.Format("MainCommitCompleted", commitHash);
             }
             SetStatusMessage(completionMessage, false);
+            bool pushAfterCommit = _settingsService.PushAfterCommit;
             try
             {
                 if (request != _repositoryRequestVersion)
@@ -1483,7 +1487,7 @@ namespace Bough.App.ViewModels
                 Conflicts.BindRepository(updated);
                 RepositoryMeta = FormatRepositoryMeta(updated);
                 _ = ObserveRepositoryAreaAsync(() => References.SetRepositoryAsync(updated), request, null);
-                _ = ObserveRepositoryAreaAsync(() => RemoteOperations.SetRepositoryAsync(updated), request, null);
+                Task remoteStateLoad = ObserveRepositoryAreaAsync(() => RemoteOperations.SetRepositoryAsync(updated), request, null);
                 _ = ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(updated, request), request, null);
                 if (IsHistoryView == true)
                 {
@@ -1499,6 +1503,11 @@ namespace Bough.App.ViewModels
                     return;
                 }
                 SetStatusMessage(completionMessage, false);
+                if (pushAfterCommit == false)
+                {
+                    return;
+                }
+                await remoteStateLoad;
             }
             catch (Exception exception)
             {
@@ -1510,9 +1519,77 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
+                if (pushAfterCommit == true)
+                {
+                    completionMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                }
                 StatusMessage = completionMessage + Environment.NewLine + _errorLocalizer.GetDisplayMessage(exception);
+                return;
             }
+            await PushAfterCommitAsync(completionRepository, request, commitHash, completionMessage);
         }
+
+        private async Task PushAfterCommitAsync(GitRepository repository, int request, string commitHash, string completionMessage)
+        {
+            if (IsCurrentRepositoryRequest(repository, request) == false)
+            {
+                return;
+            }
+            GitRemoteState state = RemoteOperations.RemoteState;
+            if (state == null)
+            {
+                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                return;
+            }
+            if (state.Remotes.Count == 0)
+            {
+                return;
+            }
+            // Only the branch whose tip is this commit may be pushed.
+            if (state.HeadHash != commitHash)
+            {
+                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                return;
+            }
+            if (state.IsDetached == true)
+            {
+                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                return;
+            }
+            if (state.HasUpstream == false)
+            {
+                StatusMessage = _stringHelper.Format("PushAfterCommitNoUpstream", completionMessage);
+                return;
+            }
+
+            bool started = false;
+            try
+            {
+                if (PushAfterCommitRequestedAsync != null)
+                {
+                    started = await PushAfterCommitRequestedAsync(repository, request);
+                }
+            }
+            catch (Exception exception)
+            {
+                if (request != _repositoryRequestVersion)
+                {
+                    return;
+                }
+                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                return;
+            }
+            if (started == true)
+            {
+                return;
+            }
+            if (IsCurrentRepositoryRequest(repository, request) == false)
+            {
+                return;
+            }
+            StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+        }
+
         private async void OnLocalResolveRequested(string path)
         {
             try

@@ -700,15 +700,7 @@ namespace Bough.App.Views
             {
                 return;
             }
-            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", async (session, token) =>
-            {
-                if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, token) == false)
-                {
-                    return false;
-                }
-                token.ThrowIfCancellationRequested();
-                return await session.PushAsync(target.Remote, target.Branch, confirmed);
-            }, false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
+            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
             if (useTagPushWhenNoCommits == false)
             {
                 return;
@@ -730,6 +722,41 @@ namespace Bough.App.Views
             {
                 await TagPushRequestedAsync(completedRepository, repositoryRequestVersion);
             }
+        }
+
+        internal async Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion)
+        {
+            if (DataContext is not RemoteOperationsViewModel viewModel)
+            {
+                return false;
+            }
+            if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
+            {
+                return false;
+            }
+            if (viewModel.CanPushTo == false)
+            {
+                return false;
+            }
+            if (viewModel.HasUpstream == false)
+            {
+                return false;
+            }
+
+            RemoteOperationTarget target = new(viewModel.UpstreamRemote, viewModel.UpstreamBranch);
+            await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
+                (session, token) => PrepareAndPushAsync(session, target, false, token), true, false, closeOnNoNewCommits: true);
+            return true;
+        }
+
+        private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, CancellationToken cancellationToken)
+        {
+            if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, cancellationToken) == false)
+            {
+                return false;
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            return await session.PushAsync(target.Remote, target.Branch, confirmed);
         }
 
         private bool IsCurrentOperationRequest(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion)

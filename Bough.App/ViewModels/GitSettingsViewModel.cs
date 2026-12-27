@@ -117,6 +117,9 @@ namespace Bough.App.ViewModels
         public string DefaultPullScopeHeading { get { return GetDisplayLabel(nameof(DefaultPullScopeHeading)); } }
         public string DefaultPullRepositoryLabel { get { return GetDisplayLabel(nameof(DefaultPullRepositoryLabel)); } }
         public string DefaultPullSubmodulesLabel { get { return GetDisplayLabel(nameof(DefaultPullSubmodulesLabel)); } }
+        public string PushAfterCommitHeading { get { return GetDisplayLabel(nameof(PushAfterCommitHeading)); } }
+        public string PushAfterCommitDescription { get { return GetDisplayLabel(nameof(PushAfterCommitDescription)); } }
+        public string PushAfterCommitEnabledLabel { get { return GetDisplayLabel(nameof(PushAfterCommitEnabledLabel)); } }
         public string AutoFetchHeading { get { return GetDisplayLabel(nameof(AutoFetchHeading)); } }
         public string AutoFetchDescription { get { return GetDisplayLabel(nameof(AutoFetchDescription)); } }
         public string AutoFetchEnabledLabel { get { return GetDisplayLabel(nameof(AutoFetchEnabledLabel)); } }
@@ -181,6 +184,7 @@ namespace Bough.App.ViewModels
         public bool IsRebasePull { get { return _settingsService.DefaultPullStrategy == GitPullStrategy.Rebase; } }
         public bool IsDefaultPullRepositoryOnly { get { return DefaultPullIncludesSubmodules == false; } }
         public bool DefaultPullIncludesSubmodules { get { return _settingsService.DefaultPullIncludesSubmodules; } }
+        public bool PushAfterCommitEnabled { get { return _settingsService.PushAfterCommit; } }
         public bool AutoFetchEnabled
         {
             get
@@ -309,6 +313,28 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(IsDefaultPullRepositoryOnly));
             OnPropertyChanged(nameof(DefaultPullIncludesSubmodules));
             ShowDisplayResult(GitSettingsDisplayTarget.Status, "DefaultPullScopeSaved", includeSubmodules);
+            return true;
+        }
+
+        public bool SelectPushAfterCommit(bool enabled)
+        {
+            if (PushAfterCommitEnabled == enabled)
+            {
+                return true;
+            }
+
+            try
+            {
+                _settingsService.SavePushAfterCommit(enabled);
+            }
+            catch (Exception exception)
+            {
+                ShowDisplayError(GitSettingsDisplayTarget.Status, exception);
+                return false;
+            }
+
+            OnPropertyChanged(nameof(PushAfterCommitEnabled));
+            ShowDisplayResult(GitSettingsDisplayTarget.Status, "PushAfterCommitSaved");
             return true;
         }
 

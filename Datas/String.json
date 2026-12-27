@@ -7450,5 +7450,41 @@
     "Name": "HistoryNoMatchingChangedFiles",
     "Kor": "검색에 일치하는 변경 파일이 없습니다.",
     "Eng": "No changed files match your search."
+  },
+  {
+    "Id": 3342,
+    "Name": "PushAfterCommitHeading",
+    "Kor": "커밋 후 자동 Push",
+    "Eng": "Automatic push after commit"
+  },
+  {
+    "Id": 3343,
+    "Name": "PushAfterCommitDescription",
+    "Kor": "로컬 변경에서 커밋하면 현재 브랜치를 연결된 upstream으로 바로 보냅니다. upstream이 없는 브랜치는 커밋만 합니다.",
+    "Eng": "When you commit in Local Changes, Bough pushes the current branch to its upstream right away. Branches without an upstream are only committed."
+  },
+  {
+    "Id": 3344,
+    "Name": "PushAfterCommitEnabledLabel",
+    "Kor": "커밋하면 자동으로 Push",
+    "Eng": "Push automatically when committing"
+  },
+  {
+    "Id": 3345,
+    "Name": "PushAfterCommitSaved",
+    "Kor": "커밋 후 자동 Push 설정을 저장했습니다.",
+    "Eng": "Automatic push setting saved."
+  },
+  {
+    "Id": 3346,
+    "Name": "PushAfterCommitNoUpstream",
+    "Kor": "{0} upstream이 없어 자동 Push하지 않았습니다. Push를 눌러 보낼 대상을 먼저 정하세요.",
+    "Eng": "{0} It was not pushed automatically because the branch has no upstream. Use Push to choose a destination first."
+  },
+  {
+    "Id": 3347,
+    "Name": "PushAfterCommitNotStarted",
+    "Kor": "{0} 자동 Push는 시작하지 않았습니다. 현재 브랜치와 원격 상태를 확인한 뒤 직접 Push하세요.",
+    "Eng": "{0} Automatic push did not start. Check the current branch and remote state, then push manually."
   }
 ]

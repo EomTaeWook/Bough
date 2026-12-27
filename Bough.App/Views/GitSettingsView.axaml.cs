@@ -35,6 +35,9 @@ namespace Bough.App.Views
             (nameof(GitSettingsViewModel.DefaultPullScopeHeading), "DefaultPullScopeHeading"),
             (nameof(GitSettingsViewModel.DefaultPullRepositoryLabel), "RemotePullScopeRepository"),
             (nameof(GitSettingsViewModel.DefaultPullSubmodulesLabel), "RemotePullScopeSubmodules"),
+            (nameof(GitSettingsViewModel.PushAfterCommitHeading), "PushAfterCommitHeading"),
+            (nameof(GitSettingsViewModel.PushAfterCommitDescription), "PushAfterCommitDescription"),
+            (nameof(GitSettingsViewModel.PushAfterCommitEnabledLabel), "PushAfterCommitEnabledLabel"),
             (nameof(GitSettingsViewModel.AutoFetchHeading), "AutoFetchHeading"),
             (nameof(GitSettingsViewModel.AutoFetchDescription), "AutoFetchDescription"),
             (nameof(GitSettingsViewModel.AutoFetchEnabledLabel), "AutoFetchEnabledLabel"),
@@ -98,6 +101,23 @@ namespace Bough.App.Views
             ShowGitPathResult(viewModel);
             ShowDisplayResult(viewModel);
             ShowAuthorStatus(viewModel);
+        }
+
+        private void PushAfterCommitClicked(object sender, RoutedEventArgs eventArgs)
+        {
+            if (DataContext is not GitSettingsViewModel viewModel)
+            {
+                return;
+            }
+            if (sender is not CheckBox checkBox)
+            {
+                return;
+            }
+            if (viewModel.SelectPushAfterCommit(checkBox.IsChecked == true))
+            {
+                return;
+            }
+            checkBox.SetCurrentValue(CheckBox.IsCheckedProperty, viewModel.PushAfterCommitEnabled);
         }
 
         private async void AutoFetchEnabledClicked(object sender, RoutedEventArgs eventArgs)

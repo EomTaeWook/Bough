@@ -115,6 +115,7 @@ namespace Bough.App
             RemoteOperationsPanel.GetRepositoryRequestVersion = () => _viewModel.RepositoryRequestVersion;
             RemoteOperationsPanel.OperationFinishedAsync = _viewModel.HandleRemoteOperationFinishedAsync;
             RemoteOperationsPanel.TagPushRequestedAsync = RequestTagPushAsync;
+            _viewModel.PushAfterCommitRequestedAsync = PushAfterCommitAsync;
             _viewModel.References.SubmoduleOpenRequested += OnSubmoduleOpenRequested;
             _viewModel.ConflictWindowRequested += OpenConflictWindow;
             _viewModel.ConflictResolutionCompleted += CloseCompletedConflictWindow;
@@ -134,6 +135,7 @@ namespace Bough.App
                 _startupUpdateCheckCancellation?.Cancel();
                 _viewModel.StopTagPushCandidates();
                 RemoteOperationsPanel.TagPushRequestedAsync = null;
+                _viewModel.PushAfterCommitRequestedAsync = null;
                 _viewModel.RemoteOperations.PropertyChanged -= OnRemoteOperationsPropertyChanged;
                 _viewModel.GitSettings.PropertyChanged -= OnGitSettingsPropertyChanged;
                 _viewModel.GitSettings.AppUpdate.PropertyChanged -= OnApplicationUpdatePropertyChanged;
@@ -570,6 +572,31 @@ namespace Bough.App
         {
             _stashDialogOpen = false;
             CompleteInternalDialog();
+        }
+
+        private Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion)
+        {
+            if (_mainWindowClosed == true)
+            {
+                return Task.FromResult(false);
+            }
+            if (_remoteDialogOpen == true)
+            {
+                return Task.FromResult(false);
+            }
+            if (_stashDialogOpen == true)
+            {
+                return Task.FromResult(false);
+            }
+            if (_activationSuppressionDepth > 0)
+            {
+                return Task.FromResult(false);
+            }
+            if (RemoteOperationsPanel.IsEnabled == false)
+            {
+                return Task.FromResult(false);
+            }
+            return RemoteOperationsPanel.PushAfterCommitAsync(repository, repositoryRequestVersion);
         }
 
         private void OnRemoteDialogOpening()

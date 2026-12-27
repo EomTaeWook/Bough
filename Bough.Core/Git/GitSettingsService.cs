@@ -33,6 +33,7 @@ namespace Bough.Core.Git
         public event Action<GitPullStrategy> DefaultPullStrategyChanged;
         public bool DefaultPullIncludesSubmodules { get { return _executableSettings.DefaultPullIncludesSubmodules; } }
         public event Action<bool> DefaultPullIncludesSubmodulesChanged;
+        public bool PushAfterCommit { get { return _executableSettings.PushAfterCommit; } }
         public bool AutoFetchEnabled
         {
             get
@@ -79,6 +80,11 @@ namespace Bough.Core.Git
             }
 
             DefaultPullIncludesSubmodulesChanged?.Invoke(includeSubmodules);
+        }
+
+        public void SavePushAfterCommit(bool enabled)
+        {
+            _executableSettings.SavePushAfterCommit(enabled);
         }
 
         public async Task<string> TestGitAsync(string candidatePath, CancellationToken cancellationToken = default)
