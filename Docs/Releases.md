@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.23 정식 릴리스 게시 완료
+
+- 게시일 2026-12-28 (KST)
+- 태그 및 배포 소스 `a50ae4d5b4354b6e349c716a5c38de2eabe8c7be`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.23)
+- [Bough-v1.0.23-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.23/Bough-v1.0.23-win-x64.exe) · 104406069바이트 · GitHub digest `sha256:27a96591093267273686a8f6259a74d4930e15ba2163439e68e3111b98761842`
+- [Bough-v1.0.23-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.23/Bough-v1.0.23-osx-arm64.app.zip) · 44749077바이트 · GitHub digest `sha256:83389116fd64bfe84271ec123dc23d6a44459f73ac1d8ebdd91f90f70bc3e2c8`
+- [Bough-v1.0.23-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.23/Bough-v1.0.23-osx-x64.app.zip) · 46752990바이트 · GitHub digest `sha256:e2dfb97df2a60b13fa268823bcc926752b97449604df06a523c9300176f31acb`
+
+브랜치 전환·만들기는 끝났지만 화면을 읽지 못한 경우에도, 이후 새로 고침이 성공하면 작업 결과만 남긴다. v1.0.22는 이 경우에 실패 안내가 계속 남아 릴리스 설명과 달랐다. 작업 결과를 보여 주는 동안 새로 고침이 실패하면 새 오류를 앞에, 결과를 뒤에 함께 표시한다. 새로 고침 성공 여부는 이번 조회에서 새로 생긴 오류만 보고 판단하고, 읽지 못한 히스토리는 다른 화면을 보고 있어도 다시 읽는다. 태그 Push 결과도 새로 고침 뒤에 유지하며 언어를 바꾸면 번역을 갱신한다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.22 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.22 정식 릴리스 게시 완료
 
 - 게시일 2026-12-28 (KST)
