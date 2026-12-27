@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.19 정식 릴리스 게시 완료
+
+- 게시일 2026-12-27 (KST)
+- 태그 및 배포 소스 `f151e916f67cd7387b355d39d16216162dabf33e`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.19)
+- [Bough-v1.0.19-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.19/Bough-v1.0.19-win-x64.exe) · 104385589바이트 · GitHub digest `sha256:98ae26a1bdeb436cb38b41ef615ad07c82d5d2926913a4daa7833b9e8cb000fa`
+- [Bough-v1.0.19-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.19/Bough-v1.0.19-osx-arm64.app.zip) · 44734338바이트 · GitHub digest `sha256:06432639942987b3e4d83f65a32b09a7930c727097bc18f9495a7149c5cc67d8`
+- [Bough-v1.0.19-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.19/Bough-v1.0.19-osx-x64.app.zip) · 46745705바이트 · GitHub digest `sha256:00d5d45f51e2010ea22b18f97f42008685eb6f0a27f2f31b149128393c2815cb`
+
+설정의 일반 탭에 **커밋 후 자동 Push**를 추가했다. 기본값은 꺼짐이며 켜면 로컬 변경에서 커밋한 뒤 현재 브랜치를 upstream으로 보낸다. 실행 직전에 브랜치의 끝 커밋을 다시 확인하고, 그사이 다른 커밋이 생겼으면 보내지 않는다. 화면 전반의 간격과 정렬, 좁은 창의 줄바꿈을 정리했고 복제 결과를 하단 버튼 위에 고정했다.
+
+세 플랫폼의 배포 파일을 제작했다. 같은 소스의 Windows 개발 빌드를 격리된 프로필과 데모 저장소로 실행해 한국어·영어와 밝음·어두움 화면, 최소 창 크기, 자동 Push의 성공·중단·거부·upstream 없음·원격 없음 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.18 정식 릴리스 게시 완료
 
 - 게시일 2026-12-24 (KST)
