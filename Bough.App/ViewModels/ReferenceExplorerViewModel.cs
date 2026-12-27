@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Runtime.ExceptionServices;
@@ -77,11 +76,7 @@ namespace Bough.App.ViewModels
             Tags = new ReadOnlyObservableCollection<GitTag>(_tags);
             _stashViewModel = stashViewModel;
             Stashes = stashViewModel.Stashes;
-            ((INotifyCollectionChanged)Stashes).CollectionChanged += delegate
-            {
-                NotifyEmptyStates();
-                BuildTree();
-            };
+            _stashViewModel.StashesChanged += RefreshStashNodes;
             Submodules = new ReadOnlyObservableCollection<GitSubmodule>(_submodules);
             TreeRoots = new ReadOnlyObservableCollection<ReferenceTreeNode>(_treeRoots);
             _currentBranch = string.Empty;
@@ -1579,12 +1574,8 @@ namespace Bough.App.ViewModels
             NotifyEmptyStates();
         }
 
-        private void BuildTree(string selectedKey = null)
+        private void BuildTree(string selectedKey)
         {
-            if (selectedKey == null)
-            {
-                selectedKey = SelectedTreeNode?.Key;
-            }
             _treeRoots.Clear();
             SelectedTreeNode = null;
             GitRepository repository = _repository;
@@ -1593,12 +1584,7 @@ namespace Bough.App.ViewModels
                 return;
             }
 
-            if (_expansionByRepository.TryGetValue(repository.RootPath, out Dictionary<string, bool> expanded) == false)
-            {
-                expanded = new Dictionary<string, bool>(StringComparer.Ordinal);
-                _expansionByRepository.Add(repository.RootPath, expanded);
-            }
-
+            Dictionary<string, bool> expanded = GetExpansionStates(repository);
             string branchesHeading = ReferenceText("ReferenceBranchesHeading");
             ReferenceTreeNode branches = CreateTreeNode(expanded, "branches", branchesHeading, "⎇", branchesHeading, ReferenceTreeNodeKind.Section, null, false, true, true, ReferenceText("ReferenceCreateBranch"));
             if (_branches.Count == 0)
@@ -1655,15 +1641,7 @@ namespace Bough.App.ViewModels
 
             string stashesHeading = ReferenceText("StashesHeading");
             ReferenceTreeNode stashes = CreateTreeNode(expanded, "stashes", stashesHeading, "▣", stashesHeading, ReferenceTreeNodeKind.Section, null, false, false, true);
-            if (HasNoStashes == true)
-            {
-                string emptyText = ReferenceText("NoStashes");
-                stashes.Children.Add(CreateTreeNode(expanded, "stashes:empty", emptyText, string.Empty, emptyText, ReferenceTreeNodeKind.Empty, null, false, false, false));
-            }
-            foreach (GitStashEntry stash in Stashes)
-            {
-                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + stash.CommitHash, stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
-            }
+            AddStashNodes(stashes, expanded);
             _treeRoots.Add(stashes);
 
             if (_submodules.Count > 0)
@@ -1691,6 +1669,55 @@ namespace Bough.App.ViewModels
                     }
                 }
             }
+        }
+
+        // Replaces only the stash rows so that branches, tags and their selection stay untouched.
+        // Before the reference snapshot arrives there is no section yet; BuildTree adds the rows then.
+        private void RefreshStashNodes()
+        {
+            OnPropertyChanged(nameof(HasStashes));
+            OnPropertyChanged(nameof(HasNoStashes));
+            ReferenceTreeNode stashes = _treeRoots.FirstOrDefault(root => root.IsStashSection == true);
+            if (stashes == null)
+            {
+                return;
+            }
+
+            string selectedKey = null;
+            if (stashes.Children.Contains(SelectedTreeNode) == true)
+            {
+                selectedKey = SelectedTreeNode.Key;
+                SelectedTreeNode = null;
+            }
+            stashes.Children.Clear();
+            AddStashNodes(stashes, GetExpansionStates(_repository));
+            if (selectedKey != null)
+            {
+                SelectedTreeNode = FindTreeNode(stashes, selectedKey);
+            }
+        }
+
+        private void AddStashNodes(ReferenceTreeNode stashes, Dictionary<string, bool> expanded)
+        {
+            if (HasNoStashes == true)
+            {
+                string emptyText = ReferenceText("NoStashes");
+                stashes.Children.Add(CreateTreeNode(expanded, "stashes:empty", emptyText, string.Empty, emptyText, ReferenceTreeNodeKind.Empty, null, false, false, false));
+            }
+            foreach (GitStashEntry stash in Stashes)
+            {
+                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + stash.CommitHash, stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
+            }
+        }
+
+        private Dictionary<string, bool> GetExpansionStates(GitRepository repository)
+        {
+            if (_expansionByRepository.TryGetValue(repository.RootPath, out Dictionary<string, bool> expanded) == false)
+            {
+                expanded = new Dictionary<string, bool>(StringComparer.Ordinal);
+                _expansionByRepository.Add(repository.RootPath, expanded);
+            }
+            return expanded;
         }
 
         public override void RefreshLocalization()

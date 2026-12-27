@@ -106,6 +106,8 @@ namespace Bough.App.ViewModels
         }
 
         public event Action<string> ResolveRequested;
+        // Raised once after the whole list is applied or cleared, not once per entry.
+        public event Action StashesChanged;
 
         public ReadOnlyObservableCollection<GitStashEntry> Stashes { get; }
 
@@ -895,6 +897,7 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(HasStashes));
             OnPropertyChanged(nameof(HasNoStashes));
             NotifyCommandStates();
+            StashesChanged?.Invoke();
         }
 
         private void NotifyCommandStates()
