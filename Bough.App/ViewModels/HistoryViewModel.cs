@@ -660,7 +660,7 @@ namespace Bough.App.ViewModels
                     SetLocalizedErrorText(new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError)));
                     if (result.Outcome == GitRevertOutcome.Completed)
                     {
-                        ActionRefreshFailed?.Invoke(message, message + Environment.NewLine + ErrorText);
+                        ActionRefreshFailed?.Invoke(message, ErrorText + Environment.NewLine + message);
                         return;
                     }
                     ActionMessage?.Invoke(message + Environment.NewLine + ErrorText);

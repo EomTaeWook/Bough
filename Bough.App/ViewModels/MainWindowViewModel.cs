@@ -41,8 +41,10 @@ namespace Bough.App.ViewModels
         private string _statusMessage;
         private string _mainStatusMessage;
         private object _mainStatusSource;
-        private bool _hasActionResult;
-        private string _refreshedActionResult;
+        private string _actionResult;
+        private bool _actionNeedsRefresh;
+        private LocalizedText _actionResultText;
+        private LocalizedText[] _actionMessageTexts;
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -113,6 +115,7 @@ namespace Bough.App.ViewModels
             LocalChanges.Stashes.PropertyChanged += OnStashPropertyChanged;
             References.ActionCompleted += ReportActionResult;
             References.ActionRefreshFailed += ReportActionRefreshFailure;
+            References.TagPushReported += ReportTagPushResult;
             References.RepositoryChanged += OnReferenceRepositoryChanged;
             References.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             References.TagCommitSelected += OnTagCommitSelected;
@@ -177,6 +180,7 @@ namespace Bough.App.ViewModels
         public override void RefreshLocalization()
         {
             RepositoryList.RefreshLocalization();
+            RefreshActionLocalization();
             if (HasRepository == false)
             {
                 RepositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
@@ -558,8 +562,10 @@ namespace Bough.App.ViewModels
         {
             SetProperty(ref _statusMessage, message);
             _mainStatusSource = null;
-            _hasActionResult = false;
-            _refreshedActionResult = null;
+            _actionResult = null;
+            _actionNeedsRefresh = false;
+            _actionResultText = null;
+            _actionMessageTexts = null;
             if (showInMainWindow == true)
             {
                 if (string.IsNullOrWhiteSpace(message) == false)
@@ -578,26 +584,76 @@ namespace Bough.App.ViewModels
         {
             StatusMessage = message;
             _mainStatusSource = null;
-            _hasActionResult = true;
+            _actionResult = message;
         }
 
         // The action finished but the screen could not be read again, so the message asks for a refresh.
         private void ReportActionRefreshFailure(string actionResult, string message)
         {
             StatusMessage = message;
-            _hasActionResult = true;
-            _refreshedActionResult = actionResult;
+            _actionResult = actionResult;
+            _actionNeedsRefresh = true;
         }
 
-        // Leaves only the action's own result after a later refresh has read the screens without an error.
-        private async Task CompleteActionRefreshAsync(GitRepository repository, Task areaLoads)
+        private void ReportTagPushResult(LocalizedText result, LocalizedText refreshFailure)
         {
-            object source = _mainStatusSource;
-            string actionResult = _refreshedActionResult;
-            if (actionResult == null)
+            if (refreshFailure == null)
+            {
+                ReportActionResult(result.GetText(_stringHelper));
+                KeepActionTexts(result, result);
+                return;
+            }
+            ReportActionRefreshFailure(result.GetText(_stringHelper), refreshFailure.GetText(_stringHelper));
+            KeepActionTexts(result, refreshFailure);
+        }
+
+        // The original texts let a language change translate the shown result again.
+        private void KeepActionTexts(LocalizedText result, params LocalizedText[] messages)
+        {
+            if (result == null)
             {
                 return;
             }
+            _actionResultText = result;
+            _actionMessageTexts = messages;
+        }
+
+        private void RefreshActionLocalization()
+        {
+            if (_actionResultText == null)
+            {
+                return;
+            }
+            // The source stays the same because this is not a new message for a closing window.
+            _actionResult = _actionResultText.GetText(_stringHelper);
+            _statusMessage = string.Join(Environment.NewLine, _actionMessageTexts.Select(text => text.GetText(_stringHelper)));
+            OnPropertyChanged(nameof(StatusMessage));
+            MainStatusMessage = _statusMessage;
+        }
+
+        // A failed read adds its error to a finished action's result instead of replacing it.
+        // The error comes first because the status area shows only two lines.
+        private void ReportReadFailure(Exception exception)
+        {
+            string message = _errorLocalizer.GetDisplayMessage(exception);
+            if (_actionResult == null)
+            {
+                StatusMessage = message;
+                return;
+            }
+            LocalizedText resultText = _actionResultText;
+            ReportActionRefreshFailure(_actionResult, message + Environment.NewLine + _actionResult);
+            KeepActionTexts(resultText, new LocalizedText(exception), resultText);
+        }
+
+        // Leaves only the action's own result after a later refresh has read the screens without a new error.
+        private async Task CompleteActionRefreshAsync(GitRepository repository, Task areaLoads, IReadOnlyList<WorkMessage> previousMessages)
+        {
+            if (_actionNeedsRefresh == false)
+            {
+                return;
+            }
+            object source = _mainStatusSource;
             await areaLoads;
             if (ReferenceEquals(_repository, repository) == false)
             {
@@ -607,16 +663,21 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (GetWorkMessages().Any(item => ReferenceEquals(item.Source, source) == false) == true)
+            foreach (WorkMessage message in GetWorkMessages())
             {
-                return;
+                if (previousMessages.Any(item => ReferenceEquals(item.Source, message.Source)) == false)
+                {
+                    return;
+                }
             }
-            ReportActionResult(actionResult);
+            LocalizedText resultText = _actionResultText;
+            ReportActionResult(_actionResult);
+            KeepActionTexts(resultText, resultText);
         }
 
         private void ClearActionResultForNextOperation(string operationName)
         {
-            if (_hasActionResult == false)
+            if (_actionResult == null)
             {
                 return;
             }
@@ -992,14 +1053,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                string message = _errorLocalizer.GetDisplayMessage(exception);
-                if (_refreshedActionResult != null)
-                {
-                    // The refresh failed again, so the finished action is still reported with the latest error.
-                    ReportActionRefreshFailure(_refreshedActionResult, _refreshedActionResult + Environment.NewLine + message);
-                    return;
-                }
-                StatusMessage = message;
+                ReportReadFailure(exception);
             }
             finally
             {
@@ -1154,7 +1208,7 @@ namespace Bough.App.ViewModels
             {
                 if (request == _repositoryRequestVersion)
                 {
-                    StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                    ReportReadFailure(exception);
                 }
                 return;
             }
@@ -1187,8 +1241,18 @@ namespace Bough.App.ViewModels
             _repository = repository;
             Conflicts.BindRepository(repository);
             RepositoryMeta = FormatRepositoryMeta(repository);
-            Task areaLoads = StartRepositoryAreaLoads(repository, request, IsHistoryView);
-            _ = CompleteActionRefreshAsync(repository, areaLoads);
+            bool loadHistory = IsHistoryView;
+            if (_actionNeedsRefresh == true)
+            {
+                if (History.ErrorText.Length > 0)
+                {
+                    // The failed read is repeated even while another screen is open.
+                    loadHistory = true;
+                }
+            }
+            List<WorkMessage> previousMessages = GetWorkMessages();
+            Task areaLoads = StartRepositoryAreaLoads(repository, request, loadHistory);
+            _ = CompleteActionRefreshAsync(repository, areaLoads, previousMessages);
         }
 
         private void OnReferenceRefreshRequired(string repositoryRoot)
@@ -1384,7 +1448,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                ReportReadFailure(exception);
             }
         }
 
@@ -2105,7 +2169,7 @@ namespace Bough.App.ViewModels
                     StatusMessage = Conflicts.StatusMessage;
                     return;
                 }
-                if (_hasActionResult == false)
+                if (_actionResult == null)
                 {
                     SetStatusMessage(_stringHelper.GetString("NoUnresolvedConflicts"), false);
                 }
@@ -2303,9 +2367,10 @@ namespace Bough.App.ViewModels
             {
                 message += Environment.NewLine + _errorLocalizer.GetDisplayMessage(result.OperationError);
             }
+            string refreshError = string.Empty;
             if (result.ReadError != null)
             {
-                string refreshError = _stringHelper.Format("CommitRevertRefreshFailed",
+                refreshError = _stringHelper.Format("CommitRevertRefreshFailed",
                     _errorLocalizer.GetDisplayMessage(result.ReadError));
                 message += Environment.NewLine + refreshError;
             }
@@ -2321,7 +2386,7 @@ namespace Bough.App.ViewModels
             }
             if (result.ReadError != null)
             {
-                ReportActionRefreshFailure(actionResult, message);
+                ReportActionRefreshFailure(actionResult, refreshError + Environment.NewLine + actionResult);
                 return;
             }
             ReportActionResult(message);
