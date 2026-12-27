@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.21 정식 릴리스 게시 완료
+
+- 게시일 2026-12-27 (KST)
+- 태그 및 배포 소스 `59963c27f153633dd467b279a0518a0c35179260`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.21)
+- [Bough-v1.0.21-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.21/Bough-v1.0.21-win-x64.exe) · 104393781바이트 · GitHub digest `sha256:dcac1d88c57c078f6870c9d9d298fea960bc76312ffaa417a86eab079b602017`
+- [Bough-v1.0.21-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.21/Bough-v1.0.21-osx-arm64.app.zip) · 44738161바이트 · GitHub digest `sha256:8b4bc3a6e35dc75338ef957d9a725dcc5301d9cb9b72ac1ac2f14b8c069c1f3f`
+- [Bough-v1.0.21-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.21/Bough-v1.0.21-osx-x64.app.zip) · 46761828바이트 · GitHub digest `sha256:9ee79fc1d15c6815354e63872bd1a5b15945169403babf2d44109de43df7efef`
+
+저장소를 열면 파일 상태를 읽은 뒤 백그라운드에서 Stash 목록을 한 번 읽어 참조 트리에 표시한다. 읽기 전이나 읽기에 실패했을 때는 빈 안내를 숨긴다. 닫기를 기다리는 동안 생긴 오류는 모든 화면에서 확인하고, 오류가 생기면 창을 유지한다. v1.0.20은 Stash 오류를 확인하지 않아 오류를 보여 주지 않고 닫힐 수 있었다. 커밋 되돌리기가 성공한 뒤 내부 오류 문구가 잠깐 나오던 문제도 고쳤다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.20 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 자동 Push·복제·닫기 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.20 정식 릴리스 게시 완료
 
 - 게시일 2026-12-27 (KST)
