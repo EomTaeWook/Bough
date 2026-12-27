@@ -519,9 +519,9 @@ namespace Bough.App.ViewModels
             return _executionPresenter.PullAsync(strategy, remote, branch, includeSubmodules, cancellationToken);
         }
 
-        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed)
+        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedCommitHash = null)
         {
-            return _executionPresenter.PushAsync(remote, branch, targetConfirmed);
+            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedCommitHash);
         }
 
         public Task<bool> PrepareUpstreamPushAsync(string remote, string branch, CancellationToken cancellationToken = default)

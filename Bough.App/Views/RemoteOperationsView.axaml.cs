@@ -700,7 +700,7 @@ namespace Bough.App.Views
             {
                 return;
             }
-            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
+            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
             if (useTagPushWhenNoCommits == false)
             {
                 return;
@@ -724,7 +724,7 @@ namespace Bough.App.Views
             }
         }
 
-        internal async Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion)
+        internal async Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion, string commitHash)
         {
             if (DataContext is not RemoteOperationsViewModel viewModel)
             {
@@ -745,18 +745,18 @@ namespace Bough.App.Views
 
             RemoteOperationTarget target = new(viewModel.UpstreamRemote, viewModel.UpstreamBranch);
             await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
-                (session, token) => PrepareAndPushAsync(session, target, false, token), true, false, closeOnNoNewCommits: true);
+                (session, token) => PrepareAndPushAsync(session, target, false, commitHash, token), true, false, closeOnNoNewCommits: true);
             return true;
         }
 
-        private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, CancellationToken cancellationToken)
+        private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, string expectedCommitHash, CancellationToken cancellationToken)
         {
             if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, cancellationToken) == false)
             {
                 return false;
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return await session.PushAsync(target.Remote, target.Branch, confirmed);
+            return await session.PushAsync(target.Remote, target.Branch, confirmed, expectedCommitHash);
         }
 
         private bool IsCurrentOperationRequest(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion)

@@ -412,10 +412,18 @@ namespace Bough.App.Presenters
             }, cancellationToken);
         }
 
-        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed)
+        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedCommitHash = null)
         {
             return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
+                if (expectedCommitHash != null)
+                {
+                    // Core rejects the push when HEAD no longer matches this state.
+                    if (state.HeadHash != expectedCommitHash)
+                    {
+                        throw new GitException("PushAfterCommitHeadChanged", null, Array.Empty<object>());
+                    }
+                }
                 bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, token);
                 if (pushed == false)
                 {

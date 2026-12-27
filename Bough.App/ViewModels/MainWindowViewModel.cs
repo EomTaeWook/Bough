@@ -142,7 +142,7 @@ namespace Bough.App.ViewModels
 
         public event Action<string> ConflictWindowRequested;
         public event Action ConflictResolutionCompleted;
-        internal Func<GitRepository, int, Task<bool>> PushAfterCommitRequestedAsync { get; set; }
+        internal Func<GitRepository, int, string, Task<bool>> PushAfterCommitRequestedAsync { get; set; }
 
         internal void StartAutoFetch()
         {
@@ -1521,15 +1521,15 @@ namespace Bough.App.ViewModels
                 }
                 if (pushAfterCommit == true)
                 {
-                    completionMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                    completionMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
                 }
                 StatusMessage = completionMessage + Environment.NewLine + _errorLocalizer.GetDisplayMessage(exception);
                 return;
             }
-            await PushAfterCommitAsync(completionRepository, request, commitHash, completionMessage);
+            await PushAfterCommitAsync(completionRepository, request, commitHash);
         }
 
-        private async Task PushAfterCommitAsync(GitRepository repository, int request, string commitHash, string completionMessage)
+        private async Task PushAfterCommitAsync(GitRepository repository, int request, string commitHash)
         {
             if (IsCurrentRepositoryRequest(repository, request) == false)
             {
@@ -1538,7 +1538,7 @@ namespace Bough.App.ViewModels
             GitRemoteState state = RemoteOperations.RemoteState;
             if (state == null)
             {
-                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
                 return;
             }
             if (state.Remotes.Count == 0)
@@ -1548,17 +1548,17 @@ namespace Bough.App.ViewModels
             // Only the branch whose tip is this commit may be pushed.
             if (state.HeadHash != commitHash)
             {
-                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
                 return;
             }
             if (state.IsDetached == true)
             {
-                StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
                 return;
             }
             if (state.HasUpstream == false)
             {
-                StatusMessage = _stringHelper.Format("PushAfterCommitNoUpstream", completionMessage);
+                StatusMessage = _stringHelper.GetString("PushAfterCommitNoUpstream");
                 return;
             }
 
@@ -1567,7 +1567,7 @@ namespace Bough.App.ViewModels
             {
                 if (PushAfterCommitRequestedAsync != null)
                 {
-                    started = await PushAfterCommitRequestedAsync(repository, request);
+                    started = await PushAfterCommitRequestedAsync(repository, request, commitHash);
                 }
             }
             catch (Exception exception)
@@ -1587,7 +1587,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            StatusMessage = _stringHelper.Format("PushAfterCommitNotStarted", completionMessage);
+            StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
         }
 
         private async void OnLocalResolveRequested(string path)

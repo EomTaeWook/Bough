@@ -7478,13 +7478,19 @@
   {
     "Id": 3346,
     "Name": "PushAfterCommitNoUpstream",
-    "Kor": "{0} upstream이 없어 자동 Push하지 않았습니다. Push를 눌러 보낼 대상을 먼저 정하세요.",
-    "Eng": "{0} It was not pushed automatically because the branch has no upstream. Use Push to choose a destination first."
+    "Kor": "upstream이 없어 커밋만 했습니다. Push에서 대상을 정하세요.",
+    "Eng": "Committed only: no upstream. Use Push to choose a destination."
   },
   {
     "Id": 3347,
     "Name": "PushAfterCommitNotStarted",
-    "Kor": "{0} 자동 Push는 시작하지 않았습니다. 현재 브랜치와 원격 상태를 확인한 뒤 직접 Push하세요.",
-    "Eng": "{0} Automatic push did not start. Check the current branch and remote state, then push manually."
+    "Kor": "커밋했지만 자동 Push는 하지 않았습니다. 직접 Push하세요.",
+    "Eng": "Committed, but automatic push did not start. Push manually."
+  },
+  {
+    "Id": 3348,
+    "Name": "PushAfterCommitHeadChanged",
+    "Kor": "커밋한 뒤 브랜치가 바뀌어 자동 Push를 중단했습니다. 보낼 커밋을 확인한 뒤 직접 Push하세요.",
+    "Eng": "Automatic push stopped because the branch changed after your commit. Check the commits to send, then push manually."
   }
 ]
