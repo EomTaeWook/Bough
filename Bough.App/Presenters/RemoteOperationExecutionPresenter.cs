@@ -416,15 +416,7 @@ namespace Bough.App.Presenters
         {
             return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
-                if (expectedCommitHash != null)
-                {
-                    // Core rejects the push when HEAD no longer matches this state.
-                    if (state.HeadHash != expectedCommitHash)
-                    {
-                        throw new GitException("PushAfterCommitHeadChanged", null, Array.Empty<object>());
-                    }
-                }
-                bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, token);
+                bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedCommitHash, token);
                 if (pushed == false)
                 {
                     return new OperationExecutionResult(new LocalizedText("RemotePushNoNewCommits"), RemoteOperationOutcome.NoNewCommits);
@@ -433,7 +425,7 @@ namespace Bough.App.Presenters
             });
         }
 
-        public async Task<bool> PrepareUpstreamPushAsync(string remote, string branch, CancellationToken cancellationToken = default)
+        public async Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             GitRepository repository = _model.CurrentRepository;
@@ -484,6 +476,16 @@ namespace Bough.App.Presenters
                 }
 
                 _model.ApplyState(latest);
+                if (expectedCommitHash != null)
+                {
+                    // Check this before the outgoing count: a reset branch can have nothing left to send.
+                    if (latest.HeadHash != expectedCommitHash)
+                    {
+                        _model.SetLocalizedStatusText(new LocalizedText("PushAfterCommitHeadChanged"));
+                        _model.LastOperationOutcome = RemoteOperationOutcome.Failed;
+                        return false;
+                    }
+                }
                 if (latest.BranchName != previous.BranchName)
                 {
                     _model.SetLocalizedStatusText(new LocalizedText("RemotePushBranchChanged"));

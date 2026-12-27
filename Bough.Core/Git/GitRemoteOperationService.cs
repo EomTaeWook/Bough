@@ -1171,7 +1171,7 @@ namespace Bough.Core.Git
             return new GitRemoteMessage(key, match.Groups["value"].Value);
         }
 
-        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, CancellationToken cancellationToken = default)
+        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
             if (current.IsDetached == true)
@@ -1181,6 +1181,16 @@ namespace Bough.Core.Git
             if (current.HeadHash.Length == 0)
             {
                 throw new GitException("RemotePushNoCommit", null, Array.Empty<object>());
+            }
+            string source = $"refs/heads/{current.BranchName}";
+            if (expectedCommitHash != null)
+            {
+                if (current.HeadHash != expectedCommitHash)
+                {
+                    throw new GitException("PushAfterCommitHeadChanged", null, Array.Empty<object>());
+                }
+                // Name the checked commit so a branch that moves before git reads it cannot send anything newer.
+                source = expectedCommitHash;
             }
 
             bool firstPush = current.HasUpstream == false;
@@ -1198,7 +1208,7 @@ namespace Bough.Core.Git
                 throw new GitException("RemotePushTargetConfirmationRequired", null, remote, branch);
             }
 
-            string refspec = $"refs/heads/{current.BranchName}:refs/heads/{branch}";
+            string refspec = $"{source}:refs/heads/{branch}";
             string[] arguments = new string[] { "push", remote, refspec };
             if (firstPush == true)
             {

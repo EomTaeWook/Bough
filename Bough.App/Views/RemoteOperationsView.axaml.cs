@@ -751,7 +751,7 @@ namespace Bough.App.Views
 
         private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, string expectedCommitHash, CancellationToken cancellationToken)
         {
-            if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, cancellationToken) == false)
+            if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, expectedCommitHash, cancellationToken) == false)
             {
                 return false;
             }
