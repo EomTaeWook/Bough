@@ -154,6 +154,7 @@ namespace Bough.App.ViewModels
         public event Action<string> ReferenceRefreshRequired;
         public event Action<GitRepository> RepositoryChanged;
         public event Action<string> ActionMessage;
+        public event Action<string> ActionCompleted;
         public GitRepository CurrentRepository { get { return _repository; } }
         public GitHistoryScope SelectedScope { get { return _selectedScope; } }
         public bool IsAllScope { get { return SelectedScope == GitHistoryScope.All; } }
@@ -313,6 +314,10 @@ namespace Bough.App.ViewModels
             if (_pageErrorTextLocalization != null)
             {
                 messages.Add(new WorkMessage(_pageErrorTextLocalization, PageErrorText));
+            }
+            if (_detailError != null)
+            {
+                messages.Add(new WorkMessage(_detailError, DetailErrorText));
             }
         }
 
@@ -661,6 +666,11 @@ namespace Bough.App.ViewModels
                     return;
                 }
                 ErrorText = string.Empty;
+                if (result.Outcome == GitRevertOutcome.Completed)
+                {
+                    ActionCompleted?.Invoke(message);
+                    return;
+                }
                 ActionMessage?.Invoke(message);
             }
             catch (Exception exception)
@@ -803,7 +813,7 @@ namespace Bough.App.ViewModels
             {
                 OnPropertyChanged(nameof(ReferencesText));
             }
-            ActionMessage?.Invoke(successMessage);
+            ActionCompleted?.Invoke(successMessage);
             return Task.FromResult(true);
         }
 
@@ -895,7 +905,7 @@ namespace Bough.App.ViewModels
                         ActionMessage?.Invoke(ErrorText);
                         return true;
                     }
-                    ActionMessage?.Invoke(successMessage);
+                    ActionCompleted?.Invoke(successMessage);
                     return true;
                 }, exception => stateReadError = exception);
                 if (stateReadError != null)
@@ -959,10 +969,10 @@ namespace Bough.App.ViewModels
         public async Task LoadAsync(GitRepository repository)
         {
             _navigationPresenter.Invalidate();
-            _commitPresenter.Invalidate();
             bool repositoryChanged = _repository == null || _repository.RootPath != repository.RootPath;
             if (repositoryChanged)
             {
+                _commitPresenter.Invalidate();
                 _actionRepositoryVersion++;
             }
             bool branchChanged = _loadedBranchName != repository.CurrentBranch;
@@ -1432,6 +1442,16 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(HasNoMatchingChangedFiles));
         }
 
+        // A refresh replaces the repository object but can keep the selected commit and its running detail read.
+        private bool IsDetailRepository(GitRepository repository)
+        {
+            if (_repository == null)
+            {
+                return false;
+            }
+            return _repository.RootPath == repository.RootPath;
+        }
+
         private async Task LoadInspectionAsync(HistoryCommitItem selected)
         {
             GitRepository repository = _repository;
@@ -1453,7 +1473,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (_repository != repository)
+            if (IsDetailRepository(repository) == false)
             {
                 return;
             }
@@ -1494,7 +1514,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
@@ -1516,7 +1536,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (_repository != repository)
+            if (IsDetailRepository(repository) == false)
             {
                 return;
             }
@@ -1558,7 +1578,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
@@ -1583,7 +1603,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
@@ -1609,7 +1629,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (_repository != repository)
+            if (IsDetailRepository(repository) == false)
             {
                 return;
             }

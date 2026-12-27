@@ -274,7 +274,11 @@ namespace Bough.App
             {
                 return true;
             }
-            return _viewModel.History.IsLoading;
+            if (_viewModel.History.IsLoading == true)
+            {
+                return true;
+            }
+            return _viewModel.History.IsLoadingDetails;
         }
 
         private bool HasOpenInternalDialog()

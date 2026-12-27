@@ -41,6 +41,7 @@ namespace Bough.App.ViewModels
         private string _statusMessage;
         private string _mainStatusMessage;
         private object _mainStatusSource;
+        private bool _hasActionResult;
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -102,6 +103,7 @@ namespace Bough.App.ViewModels
             History.RepositoryChanged += OnHistoryRepositoryChanged;
             History.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             History.ActionMessage += message => StatusMessage = message;
+            History.ActionCompleted += ReportActionResult;
             History.FileRestored += OnHistoryFileRestored;
             References.PropertyChanged += OnReferencesPropertyChanged;
             GitSettings.PropertyChanged += OnGitSettingsPropertyChanged;
@@ -552,6 +554,7 @@ namespace Bough.App.ViewModels
         {
             SetProperty(ref _statusMessage, message);
             _mainStatusSource = null;
+            _hasActionResult = false;
             if (showInMainWindow == true)
             {
                 if (string.IsNullOrWhiteSpace(message) == false)
@@ -562,6 +565,37 @@ namespace Bough.App.ViewModels
                 return;
             }
             MainStatusMessage = string.Empty;
+        }
+
+        // The result of a finished action stays until the next Git operation starts or another message replaces it.
+        // It needs no answer from the user, so it does not keep a closing window open.
+        private void ReportActionResult(string message)
+        {
+            StatusMessage = message;
+            _mainStatusSource = null;
+            _hasActionResult = true;
+        }
+
+        private void ClearActionResultForNextOperation(string operationName)
+        {
+            if (_hasActionResult == false)
+            {
+                return;
+            }
+            if (operationName.Length == 0)
+            {
+                return;
+            }
+            if (operationName == _runningGitOperationName)
+            {
+                return;
+            }
+            // The automatic check runs on a timer, not because the user moved on.
+            if (operationName == _stringHelper.GetString("AutoFetchOperationName"))
+            {
+                return;
+            }
+            SetStatusMessage(string.Empty, false);
         }
 
         public bool IsRepositoryStartView
@@ -1182,7 +1216,11 @@ namespace Bough.App.ViewModels
                     return;
                 }
                 await RefreshConflictsFromLocalChangesAsync(requestRepository);
-                SetStatusMessage(_stringHelper.Format("MainWorkingFileRestored", path), false);
+                if (IsCurrentRepositoryRequest(requestRepository, request) == false)
+                {
+                    return;
+                }
+                ReportActionResult(_stringHelper.Format("MainWorkingFileRestored", path));
             }
             catch (Exception exception)
             {
@@ -2019,7 +2057,10 @@ namespace Bough.App.ViewModels
                     StatusMessage = Conflicts.StatusMessage;
                     return;
                 }
-                SetStatusMessage(_stringHelper.GetString("NoUnresolvedConflicts"), false);
+                if (_hasActionResult == false)
+                {
+                    SetStatusMessage(_stringHelper.GetString("NoUnresolvedConflicts"), false);
+                }
                 if (Conflicts.IsBatchStaging)
                 {
                     return;
@@ -2209,17 +2250,25 @@ namespace Bough.App.ViewModels
                 default:
                     throw new ArgumentOutOfRangeException(nameof(result));
             }
+            bool needsAttention = result.Outcome == GitRevertOutcome.Paused;
             if (result.OperationError != null)
             {
+                needsAttention = true;
                 message += Environment.NewLine + _errorLocalizer.GetDisplayMessage(result.OperationError);
             }
             if (result.ReadError != null)
             {
+                needsAttention = true;
                 string refreshError = _stringHelper.Format("CommitRevertRefreshFailed",
                     _errorLocalizer.GetDisplayMessage(result.ReadError));
                 message += Environment.NewLine + refreshError;
             }
-            SetStatusMessage(message, true);
+            if (needsAttention == true)
+            {
+                SetStatusMessage(message, true);
+                return;
+            }
+            ReportActionResult(message);
         }
 
         private async Task ContinueRebaseAsync()
@@ -2344,6 +2393,7 @@ namespace Bough.App.ViewModels
                 return;
             }
 
+            ClearActionResultForNextOperation(state.RunningOperationName);
             _runningGitOperationName = state.RunningOperationName;
             _pendingGitOperationCount = state.PendingCount;
             NotifyGitOperationQueueState();
