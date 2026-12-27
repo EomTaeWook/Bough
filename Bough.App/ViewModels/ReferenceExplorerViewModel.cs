@@ -98,6 +98,9 @@ namespace Bough.App.ViewModels
         public event Action<string> StashSelected;
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
+        public event Action<string> ActionCompleted;
+        // Carries the action's own result and the message that also explains the failed read.
+        public event Action<string, string> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
         internal int ReferenceBindingVersion { get { return _referenceBindingVersion; } }
         public StringHelper Strings { get { return _stringHelper; } }
@@ -184,6 +187,19 @@ namespace Bough.App.ViewModels
         {
             StatusMessage = message;
             _statusFailure = new object();
+        }
+
+        // The main window keeps a finished action's result, because every refresh replaces the status text here.
+        private void ReportActionCompleted(string message)
+        {
+            StatusMessage = string.Empty;
+            ActionCompleted?.Invoke(message);
+        }
+
+        private void ReportActionRefreshFailed(string actionResult, string message)
+        {
+            StatusMessage = string.Empty;
+            ActionRefreshFailed?.Invoke(actionResult, message);
         }
 
         internal void AddWorkMessages(List<WorkMessage> messages)
@@ -623,13 +639,13 @@ namespace Bough.App.ViewModels
                         }
                         if (refreshed)
                         {
-                            StatusMessage = successMessage;
+                            ReportActionCompleted(successMessage);
                             RepositoryChanged?.Invoke(_repository);
                             snapshotPublished = true;
                         }
                         else
                         {
-                            SetFailureStatusMessage(_stringHelper.Format(refreshFailureKey, successMessage, StatusMessage));
+                            ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, StatusMessage));
                         }
                         return true;
                     }
@@ -661,7 +677,7 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    SetFailureStatusMessage(_stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)));
+                    ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -875,7 +891,7 @@ namespace Bough.App.ViewModels
                         string message = describeResult(result);
                         if (result.ReadError != null)
                         {
-                            SetFailureStatusMessage(describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)));
+                            ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)));
                             return true;
                         }
                         _repository = result.Repository;
@@ -900,13 +916,13 @@ namespace Bough.App.ViewModels
                         }
                         if (refreshed)
                         {
-                            StatusMessage = message;
+                            ReportActionCompleted(message);
                             RepositoryChanged?.Invoke(_repository);
                             snapshotPublished = true;
                         }
                         else
                         {
-                            SetFailureStatusMessage(describeRefreshFailure(message, StatusMessage));
+                            ReportActionRefreshFailed(message, describeRefreshFailure(message, StatusMessage));
                         }
                         return true;
                     }
@@ -938,7 +954,8 @@ namespace Bough.App.ViewModels
                 }
                 if (completed != null)
                 {
-                    SetFailureStatusMessage(describeRefreshFailure(describeResult(completed), _errorLocalizer.GetDisplayMessage(exception)));
+                    string message = describeResult(completed);
+                    ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(exception)));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -1434,7 +1451,7 @@ namespace Bough.App.ViewModels
                 if (refreshed == true)
                 {
                     BranchSwitchFailureMessage = string.Empty;
-                    StatusMessage = successMessage;
+                    ReportActionCompleted(successMessage);
                     RepositoryChanged?.Invoke(_repository);
                     snapshotPublished = true;
                 }

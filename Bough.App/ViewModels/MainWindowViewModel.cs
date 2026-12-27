@@ -42,6 +42,7 @@ namespace Bough.App.ViewModels
         private string _mainStatusMessage;
         private object _mainStatusSource;
         private bool _hasActionResult;
+        private string _refreshedActionResult;
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -104,11 +105,14 @@ namespace Bough.App.ViewModels
             History.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             History.ActionMessage += message => StatusMessage = message;
             History.ActionCompleted += ReportActionResult;
+            History.ActionRefreshFailed += ReportActionRefreshFailure;
             History.FileRestored += OnHistoryFileRestored;
             References.PropertyChanged += OnReferencesPropertyChanged;
             GitSettings.PropertyChanged += OnGitSettingsPropertyChanged;
             LocalChanges.PropertyChanged += OnLocalChangesPropertyChanged;
             LocalChanges.Stashes.PropertyChanged += OnStashPropertyChanged;
+            References.ActionCompleted += ReportActionResult;
+            References.ActionRefreshFailed += ReportActionRefreshFailure;
             References.RepositoryChanged += OnReferenceRepositoryChanged;
             References.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             References.TagCommitSelected += OnTagCommitSelected;
@@ -555,6 +559,7 @@ namespace Bough.App.ViewModels
             SetProperty(ref _statusMessage, message);
             _mainStatusSource = null;
             _hasActionResult = false;
+            _refreshedActionResult = null;
             if (showInMainWindow == true)
             {
                 if (string.IsNullOrWhiteSpace(message) == false)
@@ -574,6 +579,39 @@ namespace Bough.App.ViewModels
             StatusMessage = message;
             _mainStatusSource = null;
             _hasActionResult = true;
+        }
+
+        // The action finished but the screen could not be read again, so the message asks for a refresh.
+        private void ReportActionRefreshFailure(string actionResult, string message)
+        {
+            StatusMessage = message;
+            _hasActionResult = true;
+            _refreshedActionResult = actionResult;
+        }
+
+        // Leaves only the action's own result after a later refresh has read the screens without an error.
+        private async Task CompleteActionRefreshAsync(GitRepository repository, Task areaLoads)
+        {
+            object source = _mainStatusSource;
+            string actionResult = _refreshedActionResult;
+            if (actionResult == null)
+            {
+                return;
+            }
+            await areaLoads;
+            if (ReferenceEquals(_repository, repository) == false)
+            {
+                return;
+            }
+            if (ReferenceEquals(_mainStatusSource, source) == false)
+            {
+                return;
+            }
+            if (GetWorkMessages().Any(item => ReferenceEquals(item.Source, source) == false) == true)
+            {
+                return;
+            }
+            ReportActionResult(actionResult);
         }
 
         private void ClearActionResultForNextOperation(string operationName)
@@ -884,7 +922,7 @@ namespace Bough.App.ViewModels
             RepositoryMeta = FormatRepositoryMeta(opened);
             SetStatusMessage(opened.RootPath, false);
             RepositoryList.RememberOpened(opened.RootPath);
-            StartRepositoryAreaLoads(opened, request, false);
+            _ = StartRepositoryAreaLoads(opened, request, false);
             _autoFetchPresenter.ContextChanged();
             try
             {
@@ -900,35 +938,37 @@ namespace Bough.App.ViewModels
             }
         }
 
-        private void StartRepositoryAreaLoads(GitRepository repository, int request, bool loadHistory)
+        private Task StartRepositoryAreaLoads(GitRepository repository, int request, bool loadHistory)
         {
             if (request != _repositoryRequestVersion)
             {
-                return;
+                return Task.CompletedTask;
             }
             if (ReferenceEquals(_repository, repository) == false)
             {
-                return;
+                return Task.CompletedTask;
             }
             References.BindRepository(repository);
             RemoteOperations.BindRepository(repository);
             IsLocalChangesLoading = true;
             IsReferencesLoading = true;
             IsRemoteLoading = true;
-            _ = ObserveRepositoryAreaAsync(() => RefreshLocalChangesAndConflictsAsync(repository, request), request, () => IsLocalChangesLoading = false);
-            _ = ObserveRepositoryAreaAsync(() => RefreshRebaseStateAsync(repository, request), request, null);
-            _ = ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(repository, request), request, null);
-            _ = ObserveRepositoryAreaAsync(References.RefreshAsync, request, () => IsReferencesLoading = false);
-            _ = ObserveRepositoryAreaAsync(RemoteOperations.RefreshAsync, request, () => IsRemoteLoading = false);
-            _ = ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null);
+            List<Task> loads = new();
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshLocalChangesAndConflictsAsync(repository, request), request, () => IsLocalChangesLoading = false));
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRebaseStateAsync(repository, request), request, null));
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(repository, request), request, null));
+            loads.Add(ObserveRepositoryAreaAsync(References.RefreshAsync, request, () => IsReferencesLoading = false));
+            loads.Add(ObserveRepositoryAreaAsync(RemoteOperations.RefreshAsync, request, () => IsRemoteLoading = false));
+            loads.Add(ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null));
             if (IsGitSettingsView == true)
             {
-                _ = ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null);
+                loads.Add(ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null));
             }
             if (loadHistory == true)
             {
-                _ = ObserveRepositoryAreaAsync(() => LoadHistoryAsync(repository, request), request, null);
+                loads.Add(ObserveRepositoryAreaAsync(() => LoadHistoryAsync(repository, request), request, null));
             }
+            return Task.WhenAll(loads);
         }
 
         internal async Task ObserveRepositoryAreaAsync(Func<Task> load, int request, Action completed)
@@ -952,7 +992,14 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                string message = _errorLocalizer.GetDisplayMessage(exception);
+                if (_refreshedActionResult != null)
+                {
+                    // The refresh failed again, so the finished action is still reported with the latest error.
+                    ReportActionRefreshFailure(_refreshedActionResult, _refreshedActionResult + Environment.NewLine + message);
+                    return;
+                }
+                StatusMessage = message;
             }
             finally
             {
@@ -1140,7 +1187,8 @@ namespace Bough.App.ViewModels
             _repository = repository;
             Conflicts.BindRepository(repository);
             RepositoryMeta = FormatRepositoryMeta(repository);
-            StartRepositoryAreaLoads(repository, request, IsHistoryView);
+            Task areaLoads = StartRepositoryAreaLoads(repository, request, IsHistoryView);
+            _ = CompleteActionRefreshAsync(repository, areaLoads);
         }
 
         private void OnReferenceRefreshRequired(string repositoryRoot)
@@ -2250,22 +2298,30 @@ namespace Bough.App.ViewModels
                 default:
                     throw new ArgumentOutOfRangeException(nameof(result));
             }
-            bool needsAttention = result.Outcome == GitRevertOutcome.Paused;
+            string actionResult = message;
             if (result.OperationError != null)
             {
-                needsAttention = true;
                 message += Environment.NewLine + _errorLocalizer.GetDisplayMessage(result.OperationError);
             }
             if (result.ReadError != null)
             {
-                needsAttention = true;
                 string refreshError = _stringHelper.Format("CommitRevertRefreshFailed",
                     _errorLocalizer.GetDisplayMessage(result.ReadError));
                 message += Environment.NewLine + refreshError;
             }
-            if (needsAttention == true)
+            if (result.Outcome == GitRevertOutcome.Paused)
             {
                 SetStatusMessage(message, true);
+                return;
+            }
+            if (result.OperationError != null)
+            {
+                SetStatusMessage(message, true);
+                return;
+            }
+            if (result.ReadError != null)
+            {
+                ReportActionRefreshFailure(actionResult, message);
                 return;
             }
             ReportActionResult(message);

@@ -212,7 +212,7 @@ namespace Bough.App.Presenters
             {
                 return true;
             }
-            if (ReferenceEquals(request.Repository, _model.CurrentRepository) == false)
+            if (_model.IsDetailRepository(request.Repository) == false)
             {
                 return false;
             }

@@ -155,6 +155,8 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository> RepositoryChanged;
         public event Action<string> ActionMessage;
         public event Action<string> ActionCompleted;
+        // Carries the action's own result and the message that also explains the failed read.
+        public event Action<string, string> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
         public GitHistoryScope SelectedScope { get { return _selectedScope; } }
         public bool IsAllScope { get { return SelectedScope == GitHistoryScope.All; } }
@@ -656,6 +658,11 @@ namespace Bough.App.ViewModels
                 if (result.ReadError != null)
                 {
                     SetLocalizedErrorText(new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError)));
+                    if (result.Outcome == GitRevertOutcome.Completed)
+                    {
+                        ActionRefreshFailed?.Invoke(message, message + Environment.NewLine + ErrorText);
+                        return;
+                    }
                     ActionMessage?.Invoke(message + Environment.NewLine + ErrorText);
                     return;
                 }
@@ -767,7 +774,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(exception)));
-                    ActionMessage?.Invoke(ErrorText);
+                    ActionRefreshFailed?.Invoke(successMessage, ErrorText);
                     return true;
                 }
                 if (exception is OperationCanceledException)
@@ -902,7 +909,7 @@ namespace Bough.App.ViewModels
                     if (_historyLoadError != null)
                     {
                         SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(_historyLoadError)));
-                        ActionMessage?.Invoke(ErrorText);
+                        ActionRefreshFailed?.Invoke(successMessage, ErrorText);
                         return true;
                     }
                     ActionCompleted?.Invoke(successMessage);
@@ -958,7 +965,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(readError)));
-                    ActionMessage?.Invoke(ErrorText);
+                    ActionRefreshFailed?.Invoke(successMessage, ErrorText);
                     return true;
                 }
                 ReportActionError(exception);
@@ -1442,8 +1449,8 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(HasNoMatchingChangedFiles));
         }
 
-        // A refresh replaces the repository object but can keep the selected commit and its running detail read.
-        private bool IsDetailRepository(GitRepository repository)
+        // A refresh replaces the repository object but can keep the selected commit and its running detail reads.
+        internal bool IsDetailRepository(GitRepository repository)
         {
             if (_repository == null)
             {
@@ -1698,7 +1705,7 @@ namespace Bough.App.ViewModels
             try
             {
                 GitCommitFileDiff diff = await _inspectionService.GetFileDiffAsync(repository, inspection.Hash, parent, file.File);
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
@@ -1779,7 +1786,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (_repository != repository)
+            if (IsDetailRepository(repository) == false)
             {
                 return;
             }
@@ -1794,7 +1801,7 @@ namespace Bough.App.ViewModels
             }
 
             await _inspectionLoadTask;
-            if (_repository != repository)
+            if (IsDetailRepository(repository) == false)
             {
                 return;
             }
@@ -1854,7 +1861,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
@@ -1896,7 +1903,7 @@ namespace Bough.App.ViewModels
             try
             {
                 GitCommitTreeListing listing = await _fileTreePresenter.LoadAsync(repository, inspection.Hash, item.Path);
-                if (_repository != repository)
+                if (IsDetailRepository(repository) == false)
                 {
                     return;
                 }
