@@ -327,7 +327,8 @@
                   Background="{DynamicResource BoughBrushSidebar}" BorderBrush="{DynamicResource BoughBrushBorder}"
                   BorderThickness="0,1,0,0" Padding="12,8">
             <StackPanel Spacing="8">
-              <StackPanel IsVisible="{Binding HasSidebarStatusText}" Spacing="8">
+              <!-- The tooltip is set here because it would inherit the two-line limit of the text. -->
+              <StackPanel IsVisible="{Binding HasSidebarStatusText}" Spacing="8" Background="Transparent" ToolTip.Tip="{Binding SidebarStatusText}">
                 <TextBlock x:Name="SidebarStatusPreview" Text="{Binding SidebarStatusText}" TextWrapping="Wrap"
                            MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="12"
                            Foreground="{DynamicResource BoughBrushTextMuted}" />

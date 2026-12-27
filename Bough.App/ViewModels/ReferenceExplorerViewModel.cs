@@ -44,8 +44,7 @@ namespace Bough.App.ViewModels
         private int _branchChangeVersion;
         private bool _branchChangeInProgress;
         private string _branchChangeTarget;
-        private LocalizedText _tagPushStatus;
-        private object _statusFailure;
+        private LocalizedText _statusFailure;
         private object _branchSwitchFailure;
         private readonly StashViewModel _stashViewModel;
 
@@ -101,15 +100,14 @@ namespace Bough.App.ViewModels
         public event Action<string> ActionCompleted;
         // Carries the action's own result and the message that also explains the failed read.
         public event Action<string, string> ActionRefreshFailed;
-        // Carries the push result and, when the tag candidates could not be read again, the message that explains it.
-        public event Action<LocalizedText, LocalizedText> TagPushReported;
+        public event Action<LocalizedText> TagPushReported;
         public GitRepository CurrentRepository { get { return _repository; } }
         internal int ReferenceBindingVersion { get { return _referenceBindingVersion; } }
         public StringHelper Strings { get { return _stringHelper; } }
 
         internal void ReportActionError(Exception exception)
         {
-            SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+            SetFailureStatusMessage(new LocalizedText(exception));
         }
         public string ReferenceText(string name)
         {
@@ -175,7 +173,6 @@ namespace Bough.App.ViewModels
             get { return _statusMessage; }
             private set
             {
-                _tagPushStatus = null;
                 _statusFailure = null;
                 if (SetProperty(ref _statusMessage, value))
                 {
@@ -185,10 +182,10 @@ namespace Bough.App.ViewModels
         }
         public bool HasStatusMessage { get { return string.IsNullOrWhiteSpace(StatusMessage) == false; } }
 
-        private void SetFailureStatusMessage(string message)
+        private void SetFailureStatusMessage(LocalizedText failure)
         {
-            StatusMessage = message;
-            _statusFailure = new object();
+            StatusMessage = failure.GetText(_stringHelper);
+            _statusFailure = failure;
         }
 
         // The main window keeps a finished action's result, because every refresh replaces the status text here.
@@ -409,7 +406,7 @@ namespace Bough.App.ViewModels
                     ShowStashSection();
                     if (updateStatus == true)
                     {
-                        SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(result.Error));
+                        SetFailureStatusMessage(new LocalizedText(result.Error));
                     }
                     if (propagateReadError)
                     {
@@ -733,7 +730,7 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                SetFailureStatusMessage(new LocalizedText(exception));
                 return false;
             }
             finally
@@ -807,7 +804,6 @@ namespace Bough.App.ViewModels
             int requestVersion = ++_referenceMutationRequest;
             LocalizedText result;
             LocalizedText failure = null;
-            LocalizedText refreshFailure = null;
             try
             {
                 bool pushed = await _mutationPresenter.PushTagAsync(repository, tag, remoteName, _stringHelper.Format("TagPushProgress", tag.Name, remoteName));
@@ -824,14 +820,8 @@ namespace Bough.App.ViewModels
             }
             if (failure == null)
             {
-                try
-                {
-                    TagPushCompleted?.Invoke(repository, remoteName);
-                }
-                catch (Exception exception)
-                {
-                    refreshFailure = new LocalizedText("TagPushCandidatesRefreshFailed", result, new LocalizedText(exception));
-                }
+                // The new read of the tag candidates reports its own failure below the commit counts.
+                TagPushCompleted?.Invoke(repository, remoteName);
             }
             if (IsCurrentRepository(repositoryRoot) == false)
             {
@@ -848,12 +838,10 @@ namespace Bough.App.ViewModels
             if (failure == null)
             {
                 StatusMessage = string.Empty;
-                TagPushReported?.Invoke(result, refreshFailure);
+                TagPushReported?.Invoke(result);
                 return null;
             }
-            StatusMessage = failure.GetText(_stringHelper);
-            _tagPushStatus = failure;
-            _statusFailure = failure;
+            SetFailureStatusMessage(failure);
             return failure;
         }
 
@@ -1018,7 +1006,7 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                SetFailureStatusMessage(new LocalizedText(exception));
                 return false;
             }
             finally
@@ -1090,7 +1078,7 @@ namespace Bough.App.ViewModels
             {
                 if (request == _snapshotPresenter.RequestVersion)
                 {
-                    SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                    SetFailureStatusMessage(new LocalizedText(exception));
                 }
                 return false;
             }
@@ -1254,7 +1242,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                SetFailureStatusMessage(new LocalizedText(exception));
             }
         }
 
@@ -1585,7 +1573,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                SetFailureStatusMessage(new LocalizedText(exception));
             }
         }
 
@@ -1607,7 +1595,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
+                SetFailureStatusMessage(new LocalizedText(exception));
             }
         }
 
@@ -1786,13 +1774,9 @@ namespace Bough.App.ViewModels
 
         public override void RefreshLocalization()
         {
-            if (_tagPushStatus != null)
+            if (_statusFailure != null)
             {
-                LocalizedText status = _tagPushStatus;
-                object failure = _statusFailure;
-                StatusMessage = status.GetText(_stringHelper);
-                _tagPushStatus = status;
-                _statusFailure = failure;
+                SetFailureStatusMessage(_statusFailure);
             }
             else
             {

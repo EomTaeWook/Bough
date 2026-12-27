@@ -595,16 +595,10 @@ namespace Bough.App.ViewModels
             _actionNeedsRefresh = true;
         }
 
-        private void ReportTagPushResult(LocalizedText result, LocalizedText refreshFailure)
+        private void ReportTagPushResult(LocalizedText result)
         {
-            if (refreshFailure == null)
-            {
-                ReportActionResult(result.GetText(_stringHelper));
-                KeepActionTexts(result, result);
-                return;
-            }
-            ReportActionRefreshFailure(result.GetText(_stringHelper), refreshFailure.GetText(_stringHelper));
-            KeepActionTexts(result, refreshFailure);
+            ReportActionResult(result.GetText(_stringHelper));
+            KeepActionTexts(result, result);
         }
 
         // The original texts let a language change translate the shown result again.
@@ -626,7 +620,12 @@ namespace Bough.App.ViewModels
             }
             // The source stays the same because this is not a new message for a closing window.
             _actionResult = _actionResultText.GetText(_stringHelper);
-            _statusMessage = string.Join(Environment.NewLine, _actionMessageTexts.Select(text => text.GetText(_stringHelper)));
+            List<string> messages = new();
+            foreach (LocalizedText text in _actionMessageTexts)
+            {
+                AddSidebarStatusMessage(messages, text.GetText(_stringHelper));
+            }
+            _statusMessage = string.Join(Environment.NewLine, messages);
             OnPropertyChanged(nameof(StatusMessage));
             MainStatusMessage = _statusMessage;
         }
@@ -646,7 +645,7 @@ namespace Bough.App.ViewModels
             KeepActionTexts(resultText, new LocalizedText(exception), resultText);
         }
 
-        // Leaves only the action's own result after a later refresh has read the screens without a new error.
+        // A later refresh leaves only the action's own result, or puts its new errors in place of the old one.
         private async Task CompleteActionRefreshAsync(GitRepository repository, Task areaLoads, IReadOnlyList<WorkMessage> previousMessages)
         {
             if (_actionNeedsRefresh == false)
@@ -663,16 +662,38 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
+            string actionResult = _actionResult;
+            LocalizedText resultText = _actionResultText;
+            List<string> messages = new();
+            List<LocalizedText> texts = new();
+            bool canTranslate = true;
             foreach (WorkMessage message in GetWorkMessages())
             {
-                if (previousMessages.Any(item => ReferenceEquals(item.Source, message.Source)) == false)
+                if (previousMessages.Any(item => ReferenceEquals(item.Source, message.Source)) == true)
                 {
-                    return;
+                    continue;
                 }
+                AddSidebarStatusMessage(messages, message.Text);
+                if (message.Source is LocalizedText text)
+                {
+                    texts.Add(text);
+                    continue;
+                }
+                canTranslate = false;
             }
-            LocalizedText resultText = _actionResultText;
-            ReportActionResult(_actionResult);
-            KeepActionTexts(resultText, resultText);
+            if (messages.Count == 0)
+            {
+                ReportActionResult(actionResult);
+                KeepActionTexts(resultText, resultText);
+                return;
+            }
+            AddSidebarStatusMessage(messages, actionResult);
+            ReportActionRefreshFailure(actionResult, string.Join(Environment.NewLine, messages));
+            if (canTranslate == true)
+            {
+                texts.Add(resultText);
+                KeepActionTexts(resultText, texts.ToArray());
+            }
         }
 
         private void ClearActionResultForNextOperation(string operationName)
@@ -2695,7 +2716,8 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (messages.Contains(message))
+            // The main message can already hold the error of a screen that also reports it by itself.
+            if (messages.Any(item => item.Contains(message)) == true)
             {
                 return;
             }
