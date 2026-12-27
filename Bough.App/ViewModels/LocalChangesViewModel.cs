@@ -8,6 +8,7 @@ using Bough.App.Commands;
 using Bough.App.Localization;
 using Bough.App.Presenters;
 using Bough.Core.Git;
+using Bough.App.ViewModels.Models;
 using Bough.Core.Git.Models;
 using Bough.Core.Internals;
 
@@ -448,6 +449,14 @@ namespace Bough.App.ViewModels
 
         public bool HasError { get { return ErrorText.Length > 0; } }
 
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_errorTextLocalization != null)
+            {
+                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+            }
+        }
+
         public string StatusText
         {
             get
@@ -801,6 +810,21 @@ namespace Bough.App.ViewModels
             _requestVersion++;
             _worktreeLoadTask = RefreshCoreAsync(repository, _requestVersion, propagateReadError: propagateReadError);
             return _worktreeLoadTask;
+        }
+
+        internal async Task LoadStashListAsync(GitRepository repository)
+        {
+            // The changed files come first when a repository opens.
+            await _worktreeLoadTask;
+            if (_repository == null)
+            {
+                return;
+            }
+            if (_repository.RootPath != repository.RootPath)
+            {
+                return;
+            }
+            await Stashes.LoadListAsync();
         }
 
         public async Task LoadStashesAsync()

@@ -228,7 +228,7 @@ namespace Bough.App.Presenters
                 {
                     return;
                 }
-                _model.SetLocalizedStatusText(new LocalizedText(exception));
+                _model.SetReadFailureStatusText(new LocalizedText(exception));
                 if (propagateReadError == true)
                 {
                     throw;

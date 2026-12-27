@@ -53,6 +53,8 @@ namespace Bough.App.ViewModels
         private bool _isBusy;
         private bool _isMutating;
         private int _requestVersion;
+        private bool _hasLoadedList;
+        private Task<IReadOnlyList<GitStashEntry>> _listRequest;
 
         public StashViewModel(GitStashService stashService, GitWorkingTreeService workingTreeService, GitOperationQueue operationQueue,
             StringHelper stringHelper, GitErrorLocalizer errorLocalizer)
@@ -166,9 +168,23 @@ namespace Bough.App.ViewModels
 
         public bool HasStashes { get { return _stashes.Count > 0; } }
 
-        public bool HasNoStashes { get { return _stashes.Count == 0; } }
+        // An unread list is not an empty one.
+        public bool HasNoStashes { get { return _hasLoadedList == true && _stashes.Count == 0; } }
 
         public bool HasError { get { return ErrorText.Length > 0; } }
+
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_mutationErrors.Count > 0)
+            {
+                messages.Add(new WorkMessage(_mutationErrors, ErrorText));
+                return;
+            }
+            if (_errorTextLocalization != null)
+            {
+                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+            }
+        }
 
         public bool HasDropConfirmation { get { return _pendingDrop != null; } }
 
@@ -295,6 +311,8 @@ namespace Bough.App.ViewModels
             _previewPresenter.Invalidate();
             _repository = null;
             _workingStatus = null;
+            _listRequest = null;
+            _hasLoadedList = false;
             SelectedStash = null;
             _stashes.Clear();
             _previewFiles.Clear();
@@ -317,6 +335,62 @@ namespace Bough.App.ViewModels
             {
                 IsBusy = false;
             }
+        }
+
+        // Reads the list once for the reference tree. Opening the stash view takes over the running read.
+        internal async Task LoadListAsync()
+        {
+            GitRepository repository = _repository;
+            if (repository == null)
+            {
+                return;
+            }
+            if (_hasLoadedList == true)
+            {
+                return;
+            }
+            if (_listRequest != null)
+            {
+                return;
+            }
+            if (IsBusy == true)
+            {
+                return;
+            }
+
+            Task<IReadOnlyList<GitStashEntry>> request = _stashService.GetStashesAsync(repository);
+            _listRequest = request;
+            IReadOnlyList<GitStashEntry> entries;
+            try
+            {
+                entries = await request;
+            }
+            catch (Exception)
+            {
+                if (ReferenceEquals(_listRequest, request) == false)
+                {
+                    return;
+                }
+                _listRequest = null;
+                throw;
+            }
+            if (ReferenceEquals(_listRequest, request) == false)
+            {
+                return;
+            }
+            _listRequest = null;
+            ApplyEntries(entries);
+        }
+
+        private Task<IReadOnlyList<GitStashEntry>> TakeListRequest(GitRepository repository)
+        {
+            Task<IReadOnlyList<GitStashEntry>> request = _listRequest;
+            _listRequest = null;
+            if (request != null)
+            {
+                return request;
+            }
+            return _stashService.GetStashesAsync(repository);
         }
 
         public async Task LoadAsync(GitRepository repository)
@@ -402,7 +476,7 @@ namespace Bough.App.ViewModels
             ErrorText = string.Empty;
             try
             {
-                IReadOnlyList<GitStashEntry> entries = await _stashService.GetStashesAsync(repository);
+                IReadOnlyList<GitStashEntry> entries = await TakeListRequest(repository);
                 if (requestVersion != _requestVersion)
                 {
                     return;
@@ -663,6 +737,7 @@ namespace Bough.App.ViewModels
                 if (IsCurrentRepository(repository) == true)
                 {
                     _requestVersion++;
+                    _listRequest = null;
                     _previewPresenter.Invalidate();
                 }
             }
@@ -793,6 +868,7 @@ namespace Bough.App.ViewModels
         {
             string selectedHash = SelectedStash?.CommitHash;
             SelectedStash = null;
+            _hasLoadedList = true;
             _stashes.Clear();
             foreach (GitStashEntry stash in entries)
             {

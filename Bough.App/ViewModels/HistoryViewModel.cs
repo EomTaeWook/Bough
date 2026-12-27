@@ -303,6 +303,19 @@ namespace Bough.App.ViewModels
             }
         }
         public bool HasPageError { get { return PageErrorText.Length > 0; } }
+
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_errorTextLocalization != null)
+            {
+                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+            }
+            if (_pageErrorTextLocalization != null)
+            {
+                messages.Add(new WorkMessage(_pageErrorTextLocalization, PageErrorText));
+            }
+        }
+
         public bool IsLoadingMore
         {
             get { return _isLoadingMore; }

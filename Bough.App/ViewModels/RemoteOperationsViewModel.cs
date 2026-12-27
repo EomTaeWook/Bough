@@ -17,6 +17,7 @@ namespace Bough.App.ViewModels
     public class RemoteOperationsViewModel : ViewModelBase
     {
         private LocalizedText _statusTextLocalization;
+        private LocalizedText _readFailure;
         private LocalizedText _operationOutcomeTextLocalization;
         private LocalizedText _operationStageTextLocalization;
         private LocalizedText _transferStatusTextLocalization;
@@ -24,6 +25,20 @@ namespace Bough.App.ViewModels
         {
             StatusText = text.GetText(_strings);
             _statusTextLocalization = text;
+        }
+
+        internal void SetReadFailureStatusText(LocalizedText text)
+        {
+            SetLocalizedStatusText(text);
+            _readFailure = text;
+        }
+
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_readFailure != null)
+            {
+                messages.Add(new WorkMessage(_readFailure, StatusText));
+            }
         }
 
         private void SetLocalizedOperationOutcomeText(LocalizedText text)
@@ -299,6 +314,7 @@ namespace Bough.App.ViewModels
             }
             internal set
             {
+                _readFailure = null;
                 _statusTextLocalization = null; SetProperty(ref _statusText, value);
             }
         }

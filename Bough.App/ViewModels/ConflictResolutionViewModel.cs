@@ -134,6 +134,23 @@ namespace Bough.App.ViewModels
         public ConflictBatchStageResult BatchStageResult { get { return _batchStageResult; } }
         public bool HasBatchStageResult { get { return _batchStageResult != null; } }
         public bool HasBatchStageIssues { get { return _batchStageResult != null && _batchStageResult.HasIssues; } }
+
+        // The conflict window shows these results itself, so the text stays empty.
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_stageResult != null)
+            {
+                if (_stageResult.Succeeded == false)
+                {
+                    messages.Add(new WorkMessage(_stageResult, string.Empty));
+                }
+            }
+            if (HasBatchStageIssues == true)
+            {
+                messages.Add(new WorkMessage(_batchStageResult, string.Empty));
+            }
+        }
+
         public bool IsBatchStaging { get { return _isBatchStaging; } }
         internal int ConflictRequestVersion { get { return _requestVersion; } }
         internal int ConflictLoadVersion

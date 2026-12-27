@@ -437,6 +437,38 @@ namespace Bough.App.ViewModels
             }
         }
         public GitSettingsDisplayResult StatusResult { get { return _statusResult; } }
+
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_gitPathResult != null)
+            {
+                AddWorkMessage(messages, _gitPathResult, _gitPathResult.Error);
+            }
+            if (_statusResult != null)
+            {
+                AddWorkMessage(messages, _statusResult, _statusResult.Error);
+                AddWorkMessage(messages, _statusResult, _statusResult.RefreshError);
+            }
+            if (_displayResult == null)
+            {
+                return;
+            }
+            if (ReferenceEquals(_displayResult, _statusResult) == true)
+            {
+                return;
+            }
+            AddWorkMessage(messages, _displayResult, _displayResult.Error);
+            AddWorkMessage(messages, _displayResult, _displayResult.RefreshError);
+        }
+
+        private void AddWorkMessage(List<WorkMessage> messages, object result, Exception error)
+        {
+            if (error != null)
+            {
+                messages.Add(new WorkMessage(result, _errorLocalizer.GetDisplayMessage(error)));
+            }
+        }
+
         internal StringHelper Strings { get { return _stringHelper; } }
         internal GitErrorLocalizer Errors { get { return _errorLocalizer; } }
 

@@ -40,7 +40,9 @@ namespace Bough.App.ViewModels
         private LocalizedText _applicationUpdateStartupError;
         private string _statusMessage;
         private string _mainStatusMessage;
+        private object _mainStatusSource;
         private bool _isCloseWaiting;
+        private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
         private string _visibleLocalChangesErrorText = string.Empty;
         private string _visibleStashErrorText = string.Empty;
@@ -549,8 +551,13 @@ namespace Bough.App.ViewModels
         private void SetStatusMessage(string message, bool showInMainWindow)
         {
             SetProperty(ref _statusMessage, message);
+            _mainStatusSource = null;
             if (showInMainWindow == true)
             {
+                if (string.IsNullOrWhiteSpace(message) == false)
+                {
+                    _mainStatusSource = new object();
+                }
                 MainStatusMessage = message;
                 return;
             }
@@ -632,10 +639,61 @@ namespace Bough.App.ViewModels
             }
         }
 
-        internal void SetCloseWaiting(bool waiting)
+        internal void BeginCloseWait()
         {
-            _isCloseWaiting = waiting;
+            _closeWaitMessages = GetWorkMessages();
+            _isCloseWaiting = true;
             NotifySidebarStatusChanged();
+        }
+
+        // Returns true when the finished work left a message that was not there when the wait began.
+        internal bool EndCloseWait()
+        {
+            IReadOnlyList<WorkMessage> previous = _closeWaitMessages;
+            _closeWaitMessages = Array.Empty<WorkMessage>();
+            _isCloseWaiting = false;
+            bool hasNewMessage = false;
+            List<string> hiddenMessages = new();
+            foreach (WorkMessage message in GetWorkMessages())
+            {
+                if (previous.Any(item => ReferenceEquals(item.Source, message.Source)) == true)
+                {
+                    continue;
+                }
+                hasNewMessage = true;
+                if (SidebarStatusText.Contains(message.Text) == false)
+                {
+                    AddSidebarStatusMessage(hiddenMessages, message.Text);
+                }
+            }
+            if (hiddenMessages.Count > 0)
+            {
+                // The message can belong to a screen that is not open.
+                if (MainStatusMessage.Length > 0)
+                {
+                    hiddenMessages.Insert(0, MainStatusMessage);
+                }
+                StatusMessage = string.Join(Environment.NewLine, hiddenMessages);
+            }
+            NotifySidebarStatusChanged();
+            return hasNewMessage;
+        }
+
+        private List<WorkMessage> GetWorkMessages()
+        {
+            List<WorkMessage> messages = new();
+            if (_mainStatusSource != null)
+            {
+                messages.Add(new WorkMessage(_mainStatusSource, MainStatusMessage));
+            }
+            LocalChanges.AddWorkMessages(messages);
+            LocalChanges.Stashes.AddWorkMessages(messages);
+            History.AddWorkMessages(messages);
+            References.AddWorkMessages(messages);
+            RemoteOperations.AddWorkMessages(messages);
+            GitSettings.AddWorkMessages(messages);
+            Conflicts.AddWorkMessages(messages);
+            return messages;
         }
 
         internal void ReportApplicationUpdateStartupFailure(string errorCode)
@@ -828,6 +886,7 @@ namespace Bough.App.ViewModels
             _ = ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(repository, request), request, null);
             _ = ObserveRepositoryAreaAsync(References.RefreshAsync, request, () => IsReferencesLoading = false);
             _ = ObserveRepositoryAreaAsync(RemoteOperations.RefreshAsync, request, () => IsRemoteLoading = false);
+            _ = ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null);
             if (IsGitSettingsView == true)
             {
                 _ = ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null);

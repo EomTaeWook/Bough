@@ -9,7 +9,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
-using Bough.App.Internals;
 using Bough.App.Localization;
 using Bough.App.Presenters;
 using Bough.App.ViewModels;
@@ -306,11 +305,10 @@ namespace Bough.App
             {
                 return;
             }
-            string statusMessage = _viewModel.MainStatusMessage;
-            string localError = _viewModel.LocalChanges.ErrorText;
-            StringLanguage language = _stringHelper.Language;
+            bool wasIdle = false;
+            bool hasNewMessage;
             _closeWaiting = true;
-            _viewModel.SetCloseWaiting(true);
+            _viewModel.BeginCloseWait();
             try
             {
                 while (true)
@@ -320,47 +318,35 @@ namespace Bough.App
                     {
                         return;
                     }
-                    // A language change rewrites the same messages, so compare with the translated text.
-                    if (_stringHelper.Language != language)
-                    {
-                        language = _stringHelper.Language;
-                        statusMessage = _viewModel.MainStatusMessage;
-                        localError = _viewModel.LocalChanges.ErrorText;
-                    }
                     if (HasActiveWork() == true)
                     {
+                        wasIdle = false;
                         continue;
                     }
-                    if (HasOpenInternalDialog() == false)
+                    if (HasOpenInternalDialog() == true)
+                    {
+                        wasIdle = false;
+                        continue;
+                    }
+                    // Work reports its result just after it leaves the queue, so look twice.
+                    if (wasIdle == true)
                     {
                         break;
                     }
+                    wasIdle = true;
                 }
             }
             finally
             {
                 _closeWaiting = false;
-                _viewModel.SetCloseWaiting(false);
+                hasNewMessage = _viewModel.EndCloseWait();
             }
             // Keep the window open when the finished work left a message the user has not seen.
-            if (HasNewMessage(statusMessage, _viewModel.MainStatusMessage) == true)
-            {
-                return;
-            }
-            if (HasNewMessage(localError, _viewModel.LocalChanges.ErrorText) == true)
+            if (hasNewMessage == true)
             {
                 return;
             }
             Close();
-        }
-
-        private static bool HasNewMessage(string previous, string current)
-        {
-            if (string.IsNullOrWhiteSpace(current) == true)
-            {
-                return false;
-            }
-            return current != previous;
         }
 
         internal async Task<bool> RequestUpdateCloseAsync(CancellationToken cancellationToken)

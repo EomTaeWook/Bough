@@ -46,6 +46,9 @@ namespace Bough.App.ViewModels
         private bool _branchChangeInProgress;
         private string _branchChangeTarget;
         private LocalizedText _tagPushStatus;
+        private object _statusFailure;
+        private object _branchSwitchFailure;
+        private readonly StashViewModel _stashViewModel;
 
         public ReferenceExplorerViewModel(GitReferenceService referenceService, GitCommitActionService actionService, ITerminalLauncher terminalLauncher, RepositoryFolderLauncher folderLauncher, PullRequestLauncher pullRequestLauncher, StashViewModel stashViewModel, StringHelper stringHelper, GitOperationQueue operationQueue)
         {
@@ -72,6 +75,7 @@ namespace Bough.App.ViewModels
             Branches = new ReadOnlyObservableCollection<GitLocalBranch>(_branches);
             Remotes = new ReadOnlyObservableCollection<GitRemote>(_remotes);
             Tags = new ReadOnlyObservableCollection<GitTag>(_tags);
+            _stashViewModel = stashViewModel;
             Stashes = stashViewModel.Stashes;
             ((INotifyCollectionChanged)Stashes).CollectionChanged += delegate
             {
@@ -105,7 +109,7 @@ namespace Bough.App.ViewModels
 
         internal void ReportActionError(Exception exception)
         {
-            StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+            SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
         }
         public string ReferenceText(string name)
         {
@@ -135,7 +139,7 @@ namespace Bough.App.ViewModels
         public bool HasNoBranches { get { return Branches.Count == 0; } }
         public bool HasNoRemotes { get { return Remotes.Count == 0; } }
         public bool HasNoTags { get { return Tags.Count == 0; } }
-        public bool HasNoStashes { get { return Stashes.Count == 0; } }
+        public bool HasNoStashes { get { return _stashViewModel.HasNoStashes; } }
 
         public ReferenceTreeNode SelectedTreeNode
         {
@@ -172,6 +176,7 @@ namespace Bough.App.ViewModels
             private set
             {
                 _tagPushStatus = null;
+                _statusFailure = null;
                 if (SetProperty(ref _statusMessage, value))
                 {
                     OnPropertyChanged(nameof(HasStatusMessage));
@@ -180,11 +185,34 @@ namespace Bough.App.ViewModels
         }
         public bool HasStatusMessage { get { return string.IsNullOrWhiteSpace(StatusMessage) == false; } }
 
+        private void SetFailureStatusMessage(string message)
+        {
+            StatusMessage = message;
+            _statusFailure = new object();
+        }
+
+        internal void AddWorkMessages(List<WorkMessage> messages)
+        {
+            if (_branchSwitchFailure != null)
+            {
+                messages.Add(new WorkMessage(_branchSwitchFailure, BranchSwitchFailureMessage));
+            }
+            if (_statusFailure != null)
+            {
+                messages.Add(new WorkMessage(_statusFailure, StatusMessage));
+            }
+        }
+
         public string BranchSwitchFailureMessage
         {
             get { return _branchSwitchFailureMessage; }
             private set
             {
+                _branchSwitchFailure = null;
+                if (value.Length > 0)
+                {
+                    _branchSwitchFailure = new object();
+                }
                 if (SetProperty(ref _branchSwitchFailureMessage, value) == true)
                 {
                     OnPropertyChanged(nameof(HasBranchSwitchFailure));
@@ -341,7 +369,7 @@ namespace Bough.App.ViewModels
                 {
                     if (updateStatus == true)
                     {
-                        StatusMessage = _errorLocalizer.GetDisplayMessage(result.Error);
+                        SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(result.Error));
                     }
                     if (propagateReadError)
                     {
@@ -605,7 +633,7 @@ namespace Bough.App.ViewModels
                         }
                         else
                         {
-                            StatusMessage = _stringHelper.Format(refreshFailureKey, successMessage, StatusMessage);
+                            SetFailureStatusMessage(_stringHelper.Format(refreshFailureKey, successMessage, StatusMessage));
                         }
                         return true;
                     }
@@ -637,7 +665,7 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    StatusMessage = _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception));
+                    SetFailureStatusMessage(_stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -666,7 +694,7 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
                 return false;
             }
             finally
@@ -779,6 +807,7 @@ namespace Bough.App.ViewModels
             }
             StatusMessage = result.GetText(_stringHelper);
             _tagPushStatus = result;
+            _statusFailure = failure;
             return failure;
         }
 
@@ -850,7 +879,7 @@ namespace Bough.App.ViewModels
                         string message = describeResult(result);
                         if (result.ReadError != null)
                         {
-                            StatusMessage = describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError));
+                            SetFailureStatusMessage(describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)));
                             return true;
                         }
                         _repository = result.Repository;
@@ -881,7 +910,7 @@ namespace Bough.App.ViewModels
                         }
                         else
                         {
-                            StatusMessage = describeRefreshFailure(message, StatusMessage);
+                            SetFailureStatusMessage(describeRefreshFailure(message, StatusMessage));
                         }
                         return true;
                     }
@@ -913,7 +942,7 @@ namespace Bough.App.ViewModels
                 }
                 if (completed != null)
                 {
-                    StatusMessage = describeRefreshFailure(describeResult(completed), _errorLocalizer.GetDisplayMessage(exception));
+                    SetFailureStatusMessage(describeRefreshFailure(describeResult(completed), _errorLocalizer.GetDisplayMessage(exception)));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -942,7 +971,7 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
                 return false;
             }
             finally
@@ -1014,7 +1043,7 @@ namespace Bough.App.ViewModels
             {
                 if (request == _snapshotPresenter.RequestVersion)
                 {
-                    StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                    SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
                 }
                 return false;
             }
@@ -1178,7 +1207,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
             }
         }
 
@@ -1512,7 +1541,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
             }
         }
 
@@ -1534,7 +1563,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(exception));
             }
         }
 
@@ -1626,7 +1655,7 @@ namespace Bough.App.ViewModels
 
             string stashesHeading = ReferenceText("StashesHeading");
             ReferenceTreeNode stashes = CreateTreeNode(expanded, "stashes", stashesHeading, "▣", stashesHeading, ReferenceTreeNodeKind.Section, null, false, false, true);
-            if (Stashes.Count == 0)
+            if (HasNoStashes == true)
             {
                 string emptyText = ReferenceText("NoStashes");
                 stashes.Children.Add(CreateTreeNode(expanded, "stashes:empty", emptyText, string.Empty, emptyText, ReferenceTreeNodeKind.Empty, null, false, false, false));
@@ -1669,8 +1698,10 @@ namespace Bough.App.ViewModels
             if (_tagPushStatus != null)
             {
                 LocalizedText status = _tagPushStatus;
+                object failure = _statusFailure;
                 StatusMessage = status.GetText(_stringHelper);
                 _tagPushStatus = status;
+                _statusFailure = failure;
             }
             else
             {
