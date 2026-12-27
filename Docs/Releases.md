@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.20 정식 릴리스 게시 완료
+
+- 게시일 2026-12-27 (KST)
+- 태그 및 배포 소스 `f8e027a275800f10564853fcdd110230e8d369ac`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.20)
+- [Bough-v1.0.20-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.20/Bough-v1.0.20-win-x64.exe) · 104389685바이트 · GitHub digest `sha256:dc5e877330e36b8b25c1c8e89c9bef195c82acb19086f4fa82c56a41677c0f5a`
+- [Bough-v1.0.20-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.20/Bough-v1.0.20-osx-arm64.app.zip) · 44734955바이트 · GitHub digest `sha256:eccfba5e54f1e47bd60d6973b2b1b9c2b03fb34abee00372aa46fe331636baef`
+- [Bough-v1.0.20-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.20/Bough-v1.0.20-osx-x64.app.zip) · 46750154바이트 · GitHub digest `sha256:f8f6077bb7907c39ae9ed71446683feeb21a7b529d6ad9a64a6f54e566bec842`
+
+커밋 후 자동 Push가 확인한 커밋만 보내도록 커밋 해시를 지정한다. v1.0.19는 브랜치 이름을 넘겨, 확인 직후 다른 Git 작업이 브랜치를 옮기면 새 커밋까지 함께 나갈 수 있었다. 기다리는 동안 브랜치가 바뀌어 보낼 커밋이 없어져도 이유를 안내한다. 작업 중에 메인 창을 닫으면 왼쪽 하단에 안내하고 작업이 끝난 뒤 자동으로 닫는다. README 화면 이미지 다섯 장을 최신 UI로 바꿨다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.19 소스의 Windows 개발 빌드에서 위 세 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.19 정식 릴리스 게시 완료
 
 - 게시일 2026-12-27 (KST)
