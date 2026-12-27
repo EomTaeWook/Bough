@@ -647,7 +647,7 @@ namespace Bough.App.ViewModels
                     ActionMessage?.Invoke(message);
                     return;
                 }
-                SetLocalizedErrorText(null);
+                ErrorText = string.Empty;
                 ActionMessage?.Invoke(message);
             }
             catch (Exception exception)
