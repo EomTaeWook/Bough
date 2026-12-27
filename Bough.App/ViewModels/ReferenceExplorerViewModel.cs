@@ -362,6 +362,7 @@ namespace Bough.App.ViewModels
             {
                 if (result.Error != null)
                 {
+                    ShowStashSection();
                     if (updateStatus == true)
                     {
                         SetFailureStatusMessage(_errorLocalizer.GetDisplayMessage(result.Error));
@@ -1639,10 +1640,7 @@ namespace Bough.App.ViewModels
             }
             _treeRoots.Add(remotes);
 
-            string stashesHeading = ReferenceText("StashesHeading");
-            ReferenceTreeNode stashes = CreateTreeNode(expanded, "stashes", stashesHeading, "▣", stashesHeading, ReferenceTreeNodeKind.Section, null, false, false, true);
-            AddStashNodes(stashes, expanded);
-            _treeRoots.Add(stashes);
+            _treeRoots.Add(CreateStashSection(expanded));
 
             if (_submodules.Count > 0)
             {
@@ -1671,8 +1669,26 @@ namespace Bough.App.ViewModels
             }
         }
 
+        // The stash view is opened from this section, so it stays available when the references cannot be read.
+        private void ShowStashSection()
+        {
+            if (_treeRoots.Any(root => root.IsStashSection == true) == true)
+            {
+                return;
+            }
+            _treeRoots.Add(CreateStashSection(GetExpansionStates(_repository)));
+        }
+
+        private ReferenceTreeNode CreateStashSection(Dictionary<string, bool> expanded)
+        {
+            string heading = ReferenceText("StashesHeading");
+            ReferenceTreeNode stashes = CreateTreeNode(expanded, "stashes", heading, "▣", heading, ReferenceTreeNodeKind.Section, null, false, false, true);
+            AddStashNodes(stashes, expanded);
+            return stashes;
+        }
+
         // Replaces only the stash rows so that branches, tags and their selection stay untouched.
-        // Before the reference snapshot arrives there is no section yet; BuildTree adds the rows then.
+        // While the references are being read there is no section yet; it is added with the rows when that read ends.
         private void RefreshStashNodes()
         {
             OnPropertyChanged(nameof(HasStashes));
