@@ -7492,5 +7492,11 @@
     "Name": "PushAfterCommitHeadChanged",
     "Kor": "커밋한 뒤 브랜치가 바뀌어 자동 Push를 중단했습니다. 보낼 커밋을 확인한 뒤 직접 Push하세요.",
     "Eng": "Automatic push stopped because the branch changed after your commit. Check the commits to send, then push manually."
+  },
+  {
+    "Id": 3349,
+    "Name": "MainCloseAfterWork",
+    "Kor": "진행 중인 작업이 끝나면 앱을 닫습니다.",
+    "Eng": "Bough will close when the current work finishes."
   }
 ]

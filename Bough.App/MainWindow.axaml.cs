@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.Platform.Storage;
+using Bough.App.Internals;
 using Bough.App.Localization;
 using Bough.App.Presenters;
 using Bough.App.ViewModels;
@@ -35,6 +36,7 @@ namespace Bough.App
         private bool _closeConfirmed;
         private bool _autoFetchCloseReady;
         private bool _autoFetchClosePending;
+        private bool _closeWaiting;
         private bool _mainWindowClosed;
         private bool _revertAbortConfirmationPending;
         private bool _wasDeactivated;
@@ -221,66 +223,144 @@ namespace Bough.App
 
         internal void EnsureUpdateCanClose()
         {
-            if (_updateOperationQueue.HasActiveOperations)
+            if (HasActiveWork() == true)
             {
                 throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
             }
-            if (_viewModel.IsBusy)
+            if (HasOpenInternalDialog() == true)
             {
                 throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
             }
-            if (_viewModel.Conflicts.IsBusy)
+        }
+
+        private bool HasActiveWork()
+        {
+            if (_updateOperationQueue.HasActiveOperations == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.Conflicts.IsBatchStaging)
+            if (_viewModel.IsBusy == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.LocalChanges.IsBusy)
+            if (_viewModel.Conflicts.IsBusy == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.LocalChanges.Stashes.IsBusy)
+            if (_viewModel.Conflicts.IsBatchStaging == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.GitSettings.IsBusy)
+            if (_viewModel.LocalChanges.IsBusy == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
+            }
+            if (_viewModel.LocalChanges.Stashes.IsBusy == true)
+            {
+                return true;
+            }
+            if (_viewModel.GitSettings.IsBusy == true)
+            {
+                return true;
             }
             if (_viewModel.GitSettings.CanChangeAutoFetchSettings == false)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.References.IsBusy)
+            if (_viewModel.References.IsBusy == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.RemoteOperations.IsBusy)
+            if (_viewModel.RemoteOperations.IsBusy == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_viewModel.History.IsLoading)
+            return _viewModel.History.IsLoading;
+        }
+
+        private bool HasOpenInternalDialog()
+        {
+            if (_stashDialogOpen == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_stashDialogOpen)
+            if (_remoteDialogOpen == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
-            }
-            if (_remoteDialogOpen)
-            {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
             if (_activationSuppressionDepth > 0)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return true;
             }
-            if (_revertAbortConfirmationPending)
+            return _revertAbortConfirmationPending;
+        }
+
+        private async void CloseAfterActiveWork()
+        {
+            if (_closeWaiting == true)
             {
-                throw new ApplicationUpdateException("AppUpdateCoreGitBusy", null, Array.Empty<object>());
+                return;
             }
+            // A dialog has its own close path, so a request made behind it stays rejected.
+            if (HasOpenInternalDialog() == true)
+            {
+                return;
+            }
+            string statusMessage = _viewModel.MainStatusMessage;
+            string localError = _viewModel.LocalChanges.ErrorText;
+            StringLanguage language = _stringHelper.Language;
+            _closeWaiting = true;
+            _viewModel.SetCloseWaiting(true);
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(100);
+                    if (_mainWindowClosed == true)
+                    {
+                        return;
+                    }
+                    // A language change rewrites the same messages, so compare with the translated text.
+                    if (_stringHelper.Language != language)
+                    {
+                        language = _stringHelper.Language;
+                        statusMessage = _viewModel.MainStatusMessage;
+                        localError = _viewModel.LocalChanges.ErrorText;
+                    }
+                    if (HasActiveWork() == true)
+                    {
+                        continue;
+                    }
+                    if (HasOpenInternalDialog() == false)
+                    {
+                        break;
+                    }
+                }
+            }
+            finally
+            {
+                _closeWaiting = false;
+                _viewModel.SetCloseWaiting(false);
+            }
+            // Keep the window open when the finished work left a message the user has not seen.
+            if (HasNewMessage(statusMessage, _viewModel.MainStatusMessage) == true)
+            {
+                return;
+            }
+            if (HasNewMessage(localError, _viewModel.LocalChanges.ErrorText) == true)
+            {
+                return;
+            }
+            Close();
+        }
+
+        private static bool HasNewMessage(string previous, string current)
+        {
+            if (string.IsNullOrWhiteSpace(current) == true)
+            {
+                return false;
+            }
+            return current != previous;
         }
 
         internal async Task<bool> RequestUpdateCloseAsync(CancellationToken cancellationToken)
@@ -377,7 +457,12 @@ namespace Bough.App
             catch (Exception exception)
             {
                 eventArgs.Cancel = true;
-                updateRequest?.TrySetException(exception);
+                if (updateRequest == null)
+                {
+                    CloseAfterActiveWork();
+                    return;
+                }
+                updateRequest.TrySetException(exception);
                 return;
             }
             if (_closeConfirmed)

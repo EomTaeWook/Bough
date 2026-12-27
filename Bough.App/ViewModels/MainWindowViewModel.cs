@@ -40,6 +40,7 @@ namespace Bough.App.ViewModels
         private LocalizedText _applicationUpdateStartupError;
         private string _statusMessage;
         private string _mainStatusMessage;
+        private bool _isCloseWaiting;
         private string _visibleGitSettingsStatusMessage = string.Empty;
         private string _visibleLocalChangesErrorText = string.Empty;
         private string _visibleStashErrorText = string.Empty;
@@ -383,6 +384,10 @@ namespace Bough.App.ViewModels
             get
             {
                 List<string> messages = new();
+                if (_isCloseWaiting == true)
+                {
+                    AddSidebarStatusMessage(messages, _stringHelper.GetString("MainCloseAfterWork"));
+                }
                 AddSidebarStatusMessage(messages, References.BranchSwitchFailureMessage);
                 AddSidebarStatusMessage(messages, References.PendingBranchSwitchMessage);
                 AddSidebarStatusMessage(messages, GitOperationQueueStatusText);
@@ -625,6 +630,12 @@ namespace Bough.App.ViewModels
                     NotifyCommandStates();
                 }
             }
+        }
+
+        internal void SetCloseWaiting(bool waiting)
+        {
+            _isCloseWaiting = waiting;
+            NotifySidebarStatusChanged();
         }
 
         internal void ReportApplicationUpdateStartupFailure(string errorCode)
