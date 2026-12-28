@@ -1730,17 +1730,21 @@ namespace Bough.App.ViewModels
                 return;
             }
 
-            string selectedKey = null;
+            GitStashEntry selected = null;
             if (stashes.Children.Contains(SelectedTreeNode) == true)
             {
-                selectedKey = SelectedTreeNode.Key;
+                if (SelectedTreeNode.Target is GitStashEntry entry)
+                {
+                    GitStashEntry[] previousEntries = stashes.Children.Select(node => node.Target).OfType<GitStashEntry>().ToArray();
+                    selected = StashViewModel.FindSameEntry(previousEntries, entry, Stashes);
+                }
                 SelectedTreeNode = null;
             }
             stashes.Children.Clear();
             AddStashNodes(stashes, GetExpansionStates(_repository));
-            if (selectedKey != null)
+            if (selected != null)
             {
-                SelectedTreeNode = FindTreeNode(stashes, selectedKey);
+                SelectedTreeNode = stashes.Children.First(node => ReferenceEquals(node.Target, selected));
             }
         }
 
@@ -1753,7 +1757,7 @@ namespace Bough.App.ViewModels
             }
             foreach (GitStashEntry stash in Stashes)
             {
-                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + StashViewModel.GetEntryKey(Stashes, stash), stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
+                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + stash.Name, stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
             }
         }
 

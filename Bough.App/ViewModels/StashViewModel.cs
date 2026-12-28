@@ -872,30 +872,29 @@ namespace Bough.App.ViewModels
         }
 
         // The same commit can be listed more than once. A new entry changes the names, so the copies are counted from the oldest one.
-        internal static string GetEntryKey(IReadOnlyList<GitStashEntry> entries, GitStashEntry entry)
+        // When a copy is gone, the list does not tell which one, so no entry is returned instead of another copy.
+        internal static GitStashEntry FindSameEntry(IReadOnlyList<GitStashEntry> previousEntries, GitStashEntry entry, IReadOnlyList<GitStashEntry> entries)
         {
-            int olderCopies = 0;
-            for (int index = entries.Count - 1; index >= 0; index--)
+            GitStashEntry[] previousCopies = previousEntries.Where(stash => stash.CommitHash == entry.CommitHash).ToArray();
+            GitStashEntry[] copies = entries.Where(stash => stash.CommitHash == entry.CommitHash).ToArray();
+            int previousIndex = Array.IndexOf(previousCopies, entry);
+            if (previousIndex < 0)
             {
-                if (ReferenceEquals(entries[index], entry) == true)
-                {
-                    break;
-                }
-                if (entries[index].CommitHash == entry.CommitHash)
-                {
-                    olderCopies++;
-                }
+                return null;
             }
-            return $"{entry.CommitHash}:{olderCopies}";
+            if (copies.Length < previousCopies.Length)
+            {
+                return null;
+            }
+            return copies[previousIndex + copies.Length - previousCopies.Length];
         }
 
         private void ApplyEntries(IReadOnlyList<GitStashEntry> entries)
         {
-            string selectedHash = SelectedStash?.CommitHash;
-            string selectedKey = null;
-            if (selectedHash != null)
+            GitStashEntry selected = null;
+            if (SelectedStash != null)
             {
-                selectedKey = GetEntryKey(_stashes, SelectedStash);
+                selected = FindSameEntry(_stashes, SelectedStash, entries);
             }
             SelectedStash = null;
             _hasLoadedList = true;
@@ -906,11 +905,7 @@ namespace Bough.App.ViewModels
             }
 
             UpdateCollectionState();
-            if (selectedHash != null)
-            {
-                GitStashEntry[] copies = _stashes.Where(stash => stash.CommitHash == selectedHash).ToArray();
-                SelectedStash = copies.FirstOrDefault(stash => GetEntryKey(_stashes, stash) == selectedKey) ?? copies.FirstOrDefault();
-            }
+            SelectedStash = selected;
         }
 
         private void OpenResolve()
