@@ -433,7 +433,7 @@ namespace Bough.App.Views
                 {
                     bool deleted = await viewModel.DeleteLocalTagAsync(repositoryRoot, tag,
                         viewModel.ReferenceText("TagDeleteLocalTitle") + ": " + tag.Name,
-                        viewModel.Strings.Format("TagDeleteLocalSucceeded", tag.Name));
+                        new LocalizedText("TagDeleteLocalSucceeded", tag.Name));
                     if (deleted)
                     {
                         return null;
@@ -444,7 +444,7 @@ namespace Bough.App.Views
                 {
                     bool deleted = await viewModel.DeleteRemoteTagAsync(repositoryRoot, preview,
                         viewModel.ReferenceText("TagDeleteRemoteTitle") + ": " + preview.RemoteName + "/" + preview.TagName,
-                        viewModel.Strings.Format("TagDeleteRemoteSucceeded", preview.RemoteName, preview.TagName));
+                        new LocalizedText("TagDeleteRemoteSucceeded", preview.RemoteName, preview.TagName));
                     if (deleted)
                     {
                         return null;
@@ -483,8 +483,7 @@ namespace Bough.App.Views
                     GitReferenceRenameRequest request = new(repositoryRoot, referenceName, branch.CommitHash, newName);
                     bool renamed = await viewModel.RenameLocalBranchAsync(request,
                         viewModel.ReferenceText("ReferenceRenameBranchMenu") + ": " + branch.Name,
-                        result => DescribeRenameResult(viewModel, result, "ReferenceRenameBranchSucceeded", branch.Name, newName),
-                        (message, error) => viewModel.Strings.Format("ReferenceRenameRefreshFailed", message, error));
+                        result => DescribeRenameResult(result, "ReferenceRenameBranchSucceeded", branch.Name, newName));
                     if (renamed)
                     {
                         return null;
@@ -522,8 +521,7 @@ namespace Bough.App.Views
                     GitReferenceRenameRequest request = new(repositoryRoot, tag.ReferenceName, tag.ObjectId, newName);
                     bool renamed = await viewModel.RenameLocalTagAsync(request,
                         viewModel.ReferenceText("ReferenceRenameTagMenu") + ": " + tag.Name,
-                        result => DescribeRenameResult(viewModel, result, "ReferenceRenameTagSucceeded", tag.Name, newName),
-                        (message, error) => viewModel.Strings.Format("ReferenceRenameRefreshFailed", message, error));
+                        result => DescribeRenameResult(result, "ReferenceRenameTagSucceeded", tag.Name, newName));
                     if (renamed)
                     {
                         return null;
@@ -532,14 +530,13 @@ namespace Bough.App.Views
                 }, viewModel.Strings);
         }
 
-        private static string DescribeRenameResult(ReferenceExplorerViewModel viewModel, GitReferenceRenameResult result,
-            string successKey, string oldName, string newName)
+        private static LocalizedText DescribeRenameResult(GitReferenceRenameResult result, string successKey, string oldName, string newName)
         {
             if (result.Changed == false)
             {
-                return viewModel.Strings.Format("ReferenceRenameUnchanged", oldName);
+                return new LocalizedText("ReferenceRenameUnchanged", oldName);
             }
-            return viewModel.Strings.Format(successKey, oldName, newName);
+            return new LocalizedText(successKey, oldName, newName);
         }
 
         private void CreateSectionAddClicked(object sender, RoutedEventArgs eventArgs)

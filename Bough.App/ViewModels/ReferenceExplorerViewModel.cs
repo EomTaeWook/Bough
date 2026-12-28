@@ -26,7 +26,6 @@ namespace Bough.App.ViewModels
         private readonly RepositoryFolderLauncher _folderLauncher;
         private readonly PullRequestLauncher _pullRequestLauncher;
         private readonly StringHelper _stringHelper;
-        private readonly GitErrorLocalizer _errorLocalizer;
         private readonly ObservableCollection<GitLocalBranch> _branches;
         private readonly ObservableCollection<GitRemote> _remotes;
         private readonly ObservableCollection<GitTag> _tags;
@@ -36,8 +35,8 @@ namespace Bough.App.ViewModels
         private GitRepository _repository;
         private ReferenceTreeNode _selectedTreeNode;
         private string _currentBranch;
-        private string _statusMessage;
-        private string _branchSwitchFailureMessage;
+        private LocalizedText _statusText;
+        private LocalizedText _branchSwitchFailureText;
         private string _pendingBranchSwitchMessage;
         private string _remoteCheckoutWarning;
         private bool _isBusy;
@@ -58,7 +57,6 @@ namespace Bough.App.ViewModels
             _folderLauncher = folderLauncher;
             _pullRequestLauncher = pullRequestLauncher;
             _stringHelper = stringHelper;
-            _errorLocalizer = new GitErrorLocalizer(stringHelper);
             _branches = [];
             _remotes = [];
             _tags = [];
@@ -79,8 +77,7 @@ namespace Bough.App.ViewModels
             Submodules = new ReadOnlyObservableCollection<GitSubmodule>(_submodules);
             TreeRoots = new ReadOnlyObservableCollection<ReferenceTreeNode>(_treeRoots);
             _currentBranch = string.Empty;
-            _statusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-            _branchSwitchFailureMessage = string.Empty;
+            _statusText = new LocalizedText("ReferenceSwitchRepositoryRequired");
             _pendingBranchSwitchMessage = string.Empty;
             _remoteCheckoutWarning = string.Empty;
             RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanUseRepository);
@@ -97,11 +94,10 @@ namespace Bough.App.ViewModels
         public event Action<string> StashSelected;
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
-        public event Action<string> ActionCompleted;
-        public event Action<string> ActionFailed;
-        // Carries the action's own result, the message that also explains the failed read, and the error in that message.
-        public event Action<string, string, LocalizedText> ActionRefreshFailed;
-        public event Action<LocalizedText> TagPushReported;
+        public event Action<LocalizedText> ActionCompleted;
+        public event Action<LocalizedText> ActionFailed;
+        // Carries the action's own result and the message that also explains the failed read.
+        public event Action<LocalizedText, LocalizedText> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
         internal int ReferenceBindingVersion { get { return _referenceBindingVersion; } }
         public StringHelper Strings { get { return _stringHelper; } }
@@ -171,48 +167,58 @@ namespace Bough.App.ViewModels
 
         public string StatusMessage
         {
-            get { return _statusMessage; }
-            private set
+            get
             {
-                _statusFailure = null;
-                if (SetProperty(ref _statusMessage, value))
+                if (_statusText == null)
                 {
-                    OnPropertyChanged(nameof(HasStatusMessage));
+                    return string.Empty;
                 }
+                return _statusText.GetText(_stringHelper);
             }
         }
         public bool HasStatusMessage { get { return string.IsNullOrWhiteSpace(StatusMessage) == false; } }
 
+        private void SetStatusMessage(LocalizedText text)
+        {
+            string previousMessage = StatusMessage;
+            _statusText = text;
+            _statusFailure = null;
+            if (StatusMessage == previousMessage)
+            {
+                return;
+            }
+            OnPropertyChanged(nameof(StatusMessage));
+            OnPropertyChanged(nameof(HasStatusMessage));
+        }
+
         private void SetFailureStatusMessage(LocalizedText failure)
         {
-            StatusMessage = failure.GetText(_stringHelper);
+            SetStatusMessage(failure);
             _statusFailure = failure;
         }
 
         // The main window keeps a finished action's result, because every refresh replaces the status text here.
-        private void ReportActionCompleted(string message)
+        private void ReportActionCompleted(LocalizedText result)
         {
-            StatusMessage = string.Empty;
-            ActionCompleted?.Invoke(message);
+            SetStatusMessage(null);
+            ActionCompleted?.Invoke(result);
         }
 
-        private void ReportActionRefreshFailed(string actionResult, string message, LocalizedText error)
+        private void ReportActionRefreshFailed(LocalizedText actionResult, LocalizedText message)
         {
-            StatusMessage = string.Empty;
-            ActionRefreshFailed?.Invoke(actionResult, message, error);
+            SetStatusMessage(null);
+            ActionRefreshFailed?.Invoke(actionResult, message);
         }
 
-        private void ReportBranchReadFailure(string successMessage, Exception error)
+        private void ReportBranchReadFailure(LocalizedText success, Exception error)
         {
             LocalizedText readFailure = new("MutationCompletedReadFailed", new LocalizedText(error));
-            string message = readFailure.GetText(_stringHelper);
             if (IsUnexpectedBranch(error) == true)
             {
-                BranchSwitchFailureMessage = message;
-                StatusMessage = message;
+                ReportBranchSwitchFailure(readFailure);
                 return;
             }
-            ReportActionRefreshFailed(successMessage, message, readFailure);
+            ReportActionRefreshFailed(success, readFailure);
         }
 
         // The command finished on another branch, so the requested change must not be reported as a success.
@@ -243,21 +249,49 @@ namespace Bough.App.ViewModels
 
         public string BranchSwitchFailureMessage
         {
-            get { return _branchSwitchFailureMessage; }
-            private set
+            get
             {
-                _branchSwitchFailure = null;
-                if (value.Length > 0)
+                if (_branchSwitchFailureText == null)
                 {
-                    _branchSwitchFailure = new object();
+                    return string.Empty;
                 }
-                if (SetProperty(ref _branchSwitchFailureMessage, value) == true)
-                {
-                    OnPropertyChanged(nameof(HasBranchSwitchFailure));
-                }
+                return _branchSwitchFailureText.GetText(_stringHelper);
             }
         }
         public bool HasBranchSwitchFailure { get { return BranchSwitchFailureMessage.Length > 0; } }
+
+        private void SetBranchSwitchFailure(LocalizedText failure)
+        {
+            string previousMessage = BranchSwitchFailureMessage;
+            _branchSwitchFailureText = failure;
+            _branchSwitchFailure = null;
+            if (failure != null)
+            {
+                _branchSwitchFailure = new object();
+            }
+            if (BranchSwitchFailureMessage == previousMessage)
+            {
+                return;
+            }
+            OnPropertyChanged(nameof(BranchSwitchFailureMessage));
+            OnPropertyChanged(nameof(HasBranchSwitchFailure));
+        }
+
+        private void ReportBranchSwitchFailure(LocalizedText failure)
+        {
+            SetBranchSwitchFailure(failure);
+            SetStatusMessage(failure);
+        }
+
+        private object GetCurrentBranchText()
+        {
+            if (CurrentBranch == "Detached HEAD")
+            {
+                return new LocalizedText("ReferenceDetachedHead");
+            }
+            return CurrentBranch;
+        }
+
         public string PendingBranchSwitchMessage
         {
             get { return _pendingBranchSwitchMessage; }
@@ -314,7 +348,7 @@ namespace Bough.App.ViewModels
                 _branchChangeInProgress = false;
                 _branchChangeTarget = null;
                 PendingBranchSwitchMessage = string.Empty;
-                BranchSwitchFailureMessage = string.Empty;
+                SetBranchSwitchFailure(null);
             }
             _snapshotPresenter.BindRepository(repository);
             IsBusy = _branchChangeInProgress;
@@ -327,11 +361,11 @@ namespace Bough.App.ViewModels
             _remoteCheckoutWarning = string.Empty;
             if (repository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
+                SetStatusMessage(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return;
             }
 
-            StatusMessage = _stringHelper.GetString("ReferenceLoading");
+            SetStatusMessage(new LocalizedText("ReferenceLoading"));
         }
 
         public void InvalidatePendingRequests()
@@ -351,12 +385,12 @@ namespace Bough.App.ViewModels
         {
             if (parentRepository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
+                SetStatusMessage(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return;
             }
             if (submodule == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchMenuRepositoryChanged");
+                SetStatusMessage(new LocalizedText("ReferenceSwitchMenuRepositoryChanged"));
                 return;
             }
             if (CanRunMenuAction(parentRepository.RootPath) == false)
@@ -387,7 +421,7 @@ namespace Bough.App.ViewModels
             IsBusy = true;
             if (updateStatus == true)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceLoading");
+                SetStatusMessage(new LocalizedText("ReferenceLoading"));
             }
             ReferenceSnapshotResult result = await _snapshotPresenter.LoadAsync(repository);
             if (result.IsCurrent == false)
@@ -435,7 +469,7 @@ namespace Bough.App.ViewModels
                 BuildTree(selectedKey);
                 if (updateStatus == true)
                 {
-                    StatusMessage = string.Empty;
+                    SetStatusMessage(null);
                 }
                 return true;
             }
@@ -474,45 +508,40 @@ namespace Bough.App.ViewModels
         {
             if (_repository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return;
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchBranchRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchBranchRequired"));
                 return;
             }
             await QueueBranchSwitchAsync(_repository, branch.Name,
-                _stringHelper.Format("ReferenceSwitchSucceeded", branch.Name));
+                new LocalizedText("ReferenceSwitchSucceeded", branch.Name));
         }
 
         public async Task SwitchMenuBranchAsync(string repositoryRoot, GitLocalBranch branch)
         {
             if (_repository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return;
             }
             StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (string.Equals(_repository.RootPath, repositoryRoot, pathComparison) == false)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchMenuRepositoryChanged");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchMenuRepositoryChanged"));
                 return;
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchBranchRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchBranchRequired"));
                 return;
             }
             await SwitchBranchAsync(branch);
         }
 
-        private async Task<bool> QueueBranchSwitchAsync(GitRepository repository, string branchName, string successMessage)
+        private async Task<bool> QueueBranchSwitchAsync(GitRepository repository, string branchName, LocalizedText success)
         {
             int bindingVersion = _referenceBindingVersion;
             GitOperationQueueState state = _branchPresenter.GetQueueState(repository.RootPath);
@@ -523,10 +552,10 @@ namespace Bough.App.ViewModels
                     PendingBranchSwitchMessage = _stringHelper.Format("ReferenceSwitchPending", branchName, state.RunningOperationName);
                 }
             }
-            BranchSwitchFailureMessage = string.Empty;
+            SetBranchSwitchFailure(null);
             try
             {
-                return await _branchPresenter.SwitchAsync(repository, branchName, _stringHelper.Format("ReferenceSwitchOperationRunning", branchName), action => RunBranchChangeCoreAsync(action, successMessage, branchName, repository, bindingVersion));
+                return await _branchPresenter.SwitchAsync(repository, branchName, _stringHelper.Format("ReferenceSwitchOperationRunning", branchName), action => RunBranchChangeCoreAsync(action, success, branchName, repository, bindingVersion));
             }
             catch (Exception exception)
             {
@@ -551,11 +580,10 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    ReportBranchReadFailure(successMessage, error);
+                    ReportBranchReadFailure(success, error);
                     return true;
                 }
-                BranchSwitchFailureMessage = _stringHelper.Format("ReferenceSwitchFailed", branchName, CurrentBranchDisplay, _errorLocalizer.GetDisplayMessage(error));
-                StatusMessage = BranchSwitchFailureMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchFailed", branchName, GetCurrentBranchText(), new LocalizedText(error)));
                 return false;
             }
             finally
@@ -607,13 +635,13 @@ namespace Bough.App.ViewModels
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchBranchRequired");
+                SetStatusMessage(new LocalizedText("ReferenceSwitchBranchRequired"));
                 return false;
             }
 
             GitRepository repository = _repository;
             return await QueueBranchDeletionAsync(repository,
-                _stringHelper.Format("ReferenceLocalBranchDeleted", branch.Name),
+                new LocalizedText("ReferenceLocalBranchDeleted", branch.Name),
                 applyResult => _mutationPresenter.DeleteLocalBranchAsync(repository, branch,
                     _stringHelper.Format("ReferenceDeletingBranch", branch.Name), applyResult));
         }
@@ -626,18 +654,18 @@ namespace Bough.App.ViewModels
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceRemoteBranchRequired");
+                SetStatusMessage(new LocalizedText("ReferenceRemoteBranchRequired"));
                 return false;
             }
 
             GitRepository repository = _repository;
             return await QueueBranchDeletionAsync(repository,
-                _stringHelper.Format("ReferenceRemoteBranchDeleted", branch.FullName),
+                new LocalizedText("ReferenceRemoteBranchDeleted", branch.FullName),
                 applyResult => _mutationPresenter.DeleteRemoteBranchAsync(repository, branch,
                     _stringHelper.Format("ReferenceDeletingBranch", branch.FullName), applyResult));
         }
 
-        private async Task<bool> QueueBranchDeletionAsync(GitRepository repository, string successMessage,
+        private async Task<bool> QueueBranchDeletionAsync(GitRepository repository, LocalizedText success,
             Func<Func<Task<bool>>, Task<bool>> execute, string refreshFailureKey = "ReferenceBranchDeleteRefreshFailed")
         {
             int bindingVersion = _referenceBindingVersion;
@@ -679,13 +707,13 @@ namespace Bough.App.ViewModels
                         }
                         if (refreshed)
                         {
-                            ReportActionCompleted(successMessage);
+                            ReportActionCompleted(success);
                             RepositoryChanged?.Invoke(_repository);
                             snapshotPublished = true;
                         }
                         else
                         {
-                            ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, StatusMessage), _statusFailure);
+                            ReportActionRefreshFailed(success, new LocalizedText(refreshFailureKey, success, _statusText));
                         }
                         return true;
                     }
@@ -717,7 +745,7 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
+                    ReportActionRefreshFailed(success, new LocalizedText(refreshFailureKey, success, new LocalizedText(exception)));
                     return true;
                 }
                 try
@@ -741,7 +769,7 @@ namespace Bough.App.ViewModels
                     return false;
                 }
                 SetFailureStatusMessage(new LocalizedText(exception));
-                ActionFailed?.Invoke(StatusMessage);
+                ActionFailed?.Invoke(_statusFailure);
                 return false;
             }
             finally
@@ -776,9 +804,9 @@ namespace Bough.App.ViewModels
             return preview;
         }
 
-        public Task<bool> DeleteLocalTagAsync(string repositoryRoot, GitTag tag, string operationName, string successMessage)
+        public Task<bool> DeleteLocalTagAsync(string repositoryRoot, GitTag tag, string operationName, LocalizedText success)
         {
-            return RunTagDeletionAsync(repositoryRoot, successMessage,
+            return RunTagDeletionAsync(repositoryRoot, success,
                 (repository, applyResult) => _mutationPresenter.DeleteLocalTagAsync(repository, tag, operationName, applyResult));
         }
 
@@ -848,21 +876,20 @@ namespace Bough.App.ViewModels
             }
             if (failure == null)
             {
-                StatusMessage = string.Empty;
-                TagPushReported?.Invoke(result);
+                ReportActionCompleted(result);
                 return null;
             }
             SetFailureStatusMessage(failure);
             return failure;
         }
 
-        public Task<bool> DeleteRemoteTagAsync(string repositoryRoot, GitRemoteTagDeletionPreview preview, string operationName, string successMessage)
+        public Task<bool> DeleteRemoteTagAsync(string repositoryRoot, GitRemoteTagDeletionPreview preview, string operationName, LocalizedText success)
         {
-            return RunTagDeletionAsync(repositoryRoot, successMessage,
+            return RunTagDeletionAsync(repositoryRoot, success,
                 (repository, applyResult) => _mutationPresenter.DeleteRemoteTagAsync(repository, preview, operationName, applyResult));
         }
 
-        private Task<bool> RunTagDeletionAsync(string repositoryRoot, string successMessage,
+        private Task<bool> RunTagDeletionAsync(string repositoryRoot, LocalizedText success,
             Func<GitRepository, Func<Task<bool>>, Task<bool>> execute)
         {
             if (CanRunMenuAction(repositoryRoot) == false)
@@ -870,26 +897,26 @@ namespace Bough.App.ViewModels
                 return Task.FromResult(false);
             }
             GitRepository repository = _repository;
-            return QueueBranchDeletionAsync(repository, successMessage,
+            return QueueBranchDeletionAsync(repository, success,
                 applyResult => execute(repository, applyResult), "TagDeleteRefreshFailed");
         }
 
         public Task<bool> RenameLocalBranchAsync(GitReferenceRenameRequest request, string operationName,
-            Func<GitReferenceRenameResult, string> describeResult, Func<string, string, string> describeRefreshFailure)
+            Func<GitReferenceRenameResult, LocalizedText> describeResult)
         {
-            return RunReferenceRenameAsync(request, describeResult, describeRefreshFailure,
+            return RunReferenceRenameAsync(request, describeResult,
                 (repository, applyResult) => _mutationPresenter.RenameLocalBranchAsync(repository, request, operationName, applyResult));
         }
 
         public Task<bool> RenameLocalTagAsync(GitReferenceRenameRequest request, string operationName,
-            Func<GitReferenceRenameResult, string> describeResult, Func<string, string, string> describeRefreshFailure)
+            Func<GitReferenceRenameResult, LocalizedText> describeResult)
         {
-            return RunReferenceRenameAsync(request, describeResult, describeRefreshFailure,
+            return RunReferenceRenameAsync(request, describeResult,
                 (repository, applyResult) => _mutationPresenter.RenameLocalTagAsync(repository, request, operationName, applyResult));
         }
 
         private async Task<bool> RunReferenceRenameAsync(GitReferenceRenameRequest request,
-            Func<GitReferenceRenameResult, string> describeResult, Func<string, string, string> describeRefreshFailure,
+            Func<GitReferenceRenameResult, LocalizedText> describeResult,
             Func<GitRepository, Func<GitReferenceRenameResult, Task<bool>>, Task<bool>> execute)
         {
             if (CanRunMenuAction(request.RepositoryRoot) == false)
@@ -921,10 +948,10 @@ namespace Bough.App.ViewModels
                         {
                             return true;
                         }
-                        string message = describeResult(result);
+                        LocalizedText message = describeResult(result);
                         if (result.ReadError != null)
                         {
-                            ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)), new LocalizedText(result.ReadError));
+                            ReportActionRefreshFailed(message, new LocalizedText("ReferenceRenameRefreshFailed", message, new LocalizedText(result.ReadError)));
                             return true;
                         }
                         _repository = result.Repository;
@@ -949,7 +976,7 @@ namespace Bough.App.ViewModels
                         }
                         else
                         {
-                            ReportActionRefreshFailed(message, describeRefreshFailure(message, StatusMessage), _statusFailure);
+                            ReportActionRefreshFailed(message, new LocalizedText("ReferenceRenameRefreshFailed", message, _statusText));
                         }
                         return true;
                     }
@@ -981,8 +1008,8 @@ namespace Bough.App.ViewModels
                 }
                 if (completed != null)
                 {
-                    string message = describeResult(completed);
-                    ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
+                    LocalizedText message = describeResult(completed);
+                    ReportActionRefreshFailed(message, new LocalizedText("ReferenceRenameRefreshFailed", message, new LocalizedText(exception)));
                     return true;
                 }
                 try
@@ -1031,12 +1058,12 @@ namespace Bough.App.ViewModels
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSourceBranchRequired");
+                SetStatusMessage(new LocalizedText("ReferenceSourceBranchRequired"));
                 return false;
             }
             return await RunBranchChangeAsync(
                 (requested, operationName, runAndApply) => _mutationPresenter.CreateFromBranchAsync(requested, branch, newName, operationName, runAndApply),
-                _stringHelper.Format("ReferenceBranchCreated", newName), newName);
+                new LocalizedText("ReferenceBranchCreated", newName), newName);
         }
 
         public async Task<bool> TrackMenuRemoteAsync(string repositoryRoot, GitRemoteBranch branch, string localName)
@@ -1047,7 +1074,7 @@ namespace Bough.App.ViewModels
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceRemoteBranchRequired");
+                SetStatusMessage(new LocalizedText("ReferenceRemoteBranchRequired"));
                 return false;
             }
             GitRepository repository = _repository;
@@ -1065,7 +1092,7 @@ namespace Bough.App.ViewModels
                     {
                         continue;
                     }
-                    StatusMessage = _stringHelper.Format("RemoteCheckoutExistingLocal", localName);
+                    SetStatusMessage(new LocalizedText("RemoteCheckoutExistingLocal", localName));
                     return false;
                 }
             }
@@ -1079,7 +1106,7 @@ namespace Bough.App.ViewModels
             }
             return await RunBranchChangeAsync(
                 (requested, operationName, runAndApply) => _mutationPresenter.TrackRemoteAsync(requested, branch, localName, operationName, runAndApply),
-                _stringHelper.Format("ReferenceRemoteTrackingSwitched", branch.FullName, localName), localName);
+                new LocalizedText("ReferenceRemoteTrackingSwitched", branch.FullName, localName), localName);
         }
 
         public async Task<bool> PrepareRemoteBranchCheckoutAsync(string repositoryRoot, GitRemoteBranch branch)
@@ -1091,10 +1118,10 @@ namespace Bough.App.ViewModels
             }
             if (branch == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceRemoteBranchRequired");
+                SetStatusMessage(new LocalizedText("ReferenceRemoteBranchRequired"));
                 return false;
             }
-            BranchSwitchFailureMessage = string.Empty;
+            SetBranchSwitchFailure(null);
             GitRepository repository = _repository;
             int bindingVersion = _referenceBindingVersion;
             IsBusy = true;
@@ -1135,8 +1162,7 @@ namespace Bough.App.ViewModels
                 }
                 if (trackingCount > 1)
                 {
-                    StatusMessage = _stringHelper.Format("RemoteCheckoutMultipleTracking", branch.FullName, trackingNames);
-                    BranchSwitchFailureMessage = StatusMessage;
+                    ReportBranchSwitchFailure(new LocalizedText("RemoteCheckoutMultipleTracking", branch.FullName, trackingNames));
                     return false;
                 }
                 if (trackingBranch != null)
@@ -1153,11 +1179,11 @@ namespace Bough.App.ViewModels
                     }
                     if (canTreatAsCurrent)
                     {
-                        StatusMessage = _stringHelper.Format("RemoteCheckoutAlreadyCurrent", trackingBranch.Name);
+                        SetStatusMessage(new LocalizedText("RemoteCheckoutAlreadyCurrent", trackingBranch.Name));
                         return false;
                     }
                     await QueueBranchSwitchAsync(repository, trackingBranch.Name,
-                        _stringHelper.Format("ReferenceRemoteTrackingSwitched", branch.FullName, trackingBranch.Name));
+                        new LocalizedText("ReferenceRemoteTrackingSwitched", branch.FullName, trackingBranch.Name));
                     return false;
                 }
                 if (nameExists)
@@ -1170,8 +1196,7 @@ namespace Bough.App.ViewModels
             {
                 if (bindingVersion == _referenceBindingVersion)
                 {
-                    StatusMessage = _stringHelper.Format("ReferenceRemoteCheckoutFailed", branch.FullName, CurrentBranchDisplay, _errorLocalizer.GetDisplayMessage(exception));
-                    BranchSwitchFailureMessage = StatusMessage;
+                    ReportBranchSwitchFailure(new LocalizedText("ReferenceRemoteCheckoutFailed", branch.FullName, GetCurrentBranchText(), new LocalizedText(exception)));
                 }
                 return false;
             }
@@ -1188,15 +1213,13 @@ namespace Bough.App.ViewModels
         {
             if (_repository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return false;
             }
             StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (string.Equals(_repository.RootPath, repositoryRoot, pathComparison) == false)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchMenuRepositoryChanged");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchMenuRepositoryChanged"));
                 return false;
             }
             return true;
@@ -1226,7 +1249,7 @@ namespace Bough.App.ViewModels
                     throw new GitException("PullRequestRemoteMissing", null, Array.Empty<object>());
                 }
                 _pullRequestLauncher.Open(remote, sourceBranch);
-                StatusMessage = _stringHelper.Format("PullRequestPageOpened", sourceBranch);
+                SetStatusMessage(new LocalizedText("PullRequestPageOpened", sourceBranch));
             }
             catch (Exception exception)
             {
@@ -1281,12 +1304,12 @@ namespace Bough.App.ViewModels
             }
             if (string.IsNullOrEmpty(tag.CommitHash) == true)
             {
-                StatusMessage = _stringHelper.Format("ReferenceTagNoCommit", tag.Name);
+                SetStatusMessage(new LocalizedText("ReferenceTagNoCommit", tag.Name));
                 return;
             }
 
             TagCommitSelected?.Invoke(tag.CommitHash);
-            StatusMessage = _stringHelper.Format("ReferenceTagNavigate", tag.Name);
+            SetStatusMessage(new LocalizedText("ReferenceTagNavigate", tag.Name));
         }
 
         public void OpenStashes()
@@ -1310,7 +1333,7 @@ namespace Bough.App.ViewModels
             }
             return await RunBranchChangeAsync(
                 (requested, operationName, runAndApply) => _mutationPresenter.CreateBranchAsync(requested, name, operationName, runAndApply),
-                _stringHelper.Format("ReferenceBranchCreatedAndSwitched", name), name);
+                new LocalizedText("ReferenceBranchCreatedAndSwitched", name), name);
         }
 
         public async Task<bool> CreateTagFromSectionAsync(string repositoryRoot, string name)
@@ -1322,28 +1345,27 @@ namespace Bough.App.ViewModels
 
             GitRepository repository = _repository;
             string operationName = $"{_stringHelper.GetString("ReferenceCreateTag")} {name}";
-            string success = _stringHelper.Format("ReferenceLocalTagCreated", name.Trim());
+            LocalizedText success = new("ReferenceLocalTagCreated", name.Trim());
             return await QueueBranchDeletionAsync(repository, success,
                 applyResult => _mutationPresenter.CreateTagAsync(repository, name, operationName, applyResult),
                 "ReferenceTagRefreshFailed");
         }
 
         private async Task<bool> RunBranchChangeAsync(Func<GitRepository, string, ReferenceBranchRunner, Task<bool>> execute,
-            string successMessage, string targetBranch)
+            LocalizedText success, string targetBranch)
         {
             GitRepository requestedRepository = _repository;
             int bindingVersion = _referenceBindingVersion;
             if (requestedRepository == null)
             {
-                StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchRepositoryRequired"));
                 return false;
             }
             try
             {
                 string operationName = _stringHelper.Format("ReferenceSwitchOperationRunning", targetBranch);
                 return await execute(requestedRepository, operationName,
-                    action => RunBranchChangeCoreAsync(action, successMessage, targetBranch, requestedRepository, bindingVersion));
+                    action => RunBranchChangeCoreAsync(action, success, targetBranch, requestedRepository, bindingVersion));
             }
             catch (OperationCanceledException)
             {
@@ -1372,16 +1394,15 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    ReportBranchReadFailure(successMessage, error);
+                    ReportBranchReadFailure(success, error);
                     return true;
                 }
-                BranchSwitchFailureMessage = _stringHelper.Format("ReferenceSwitchFailed", targetBranch, CurrentBranchDisplay, _errorLocalizer.GetDisplayMessage(error));
-                StatusMessage = BranchSwitchFailureMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchFailed", targetBranch, GetCurrentBranchText(), new LocalizedText(error)));
                 return false;
             }
         }
 
-        private async Task<bool> RunBranchChangeCoreAsync(Func<Task<GitRepository>> action, string successMessage, string targetBranch,
+        private async Task<bool> RunBranchChangeCoreAsync(Func<Task<GitRepository>> action, LocalizedText success, string targetBranch,
             GitRepository original, int bindingVersion)
         {
             if (IsCurrentRepository(original.RootPath) == false)
@@ -1398,8 +1419,7 @@ namespace Bough.App.ViewModels
             }
             if (_branchChangeInProgress)
             {
-                StatusMessage = _stringHelper.Format("ReferenceSwitchOperationBusy", targetBranch, CurrentBranchDisplay);
-                BranchSwitchFailureMessage = StatusMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchOperationBusy", targetBranch, GetCurrentBranchText()));
                 return false;
             }
 
@@ -1411,8 +1431,8 @@ namespace Bough.App.ViewModels
             _branchChangeTarget = targetBranch;
             _snapshotPresenter.Invalidate();
             IsBusy = true;
-            BranchSwitchFailureMessage = string.Empty;
-            StatusMessage = _stringHelper.Format("ReferenceSwitchOperationRunning", targetBranch);
+            SetBranchSwitchFailure(null);
+            SetStatusMessage(new LocalizedText("ReferenceSwitchOperationRunning", targetBranch));
             try
             {
                 GitRepository updated = await action();
@@ -1453,14 +1473,14 @@ namespace Bough.App.ViewModels
                 }
                 if (refreshed == true)
                 {
-                    BranchSwitchFailureMessage = string.Empty;
-                    ReportActionCompleted(successMessage);
+                    SetBranchSwitchFailure(null);
+                    ReportActionCompleted(success);
                     RepositoryChanged?.Invoke(_repository);
                     snapshotPublished = true;
                 }
                 else
                 {
-                    ReportActionRefreshFailed(successMessage, _stringHelper.Format("ReferenceSwitchRefreshFailed", targetBranch, StatusMessage), _statusFailure);
+                    ReportActionRefreshFailed(success, new LocalizedText("ReferenceSwitchRefreshFailed", targetBranch, _statusText));
                 }
                 return true;
             }
@@ -1493,7 +1513,7 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    ReportBranchReadFailure(successMessage, error);
+                    ReportBranchReadFailure(success, error);
                     return true;
                 }
                 bool refreshed = await RefreshAfterActionAsync(bindingVersion);
@@ -1513,13 +1533,12 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                string currentBranch = CurrentBranchDisplay;
+                object currentBranch = GetCurrentBranchText();
                 if (refreshed == false)
                 {
-                    currentBranch = _stringHelper.GetString("ReferenceSwitchCurrentUnknown");
+                    currentBranch = new LocalizedText("ReferenceSwitchCurrentUnknown");
                 }
-                BranchSwitchFailureMessage = _stringHelper.Format("ReferenceSwitchFailed", targetBranch, currentBranch, _errorLocalizer.GetDisplayMessage(error));
-                StatusMessage = BranchSwitchFailureMessage;
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceSwitchFailed", targetBranch, currentBranch, new LocalizedText(error)));
                 return false;
             }
             finally
@@ -1545,7 +1564,7 @@ namespace Bough.App.ViewModels
             try
             {
                 _terminalLauncher.Open(_repository);
-                StatusMessage = _stringHelper.Format("ReferenceTerminalOpened", _repository.RootPath);
+                SetStatusMessage(new LocalizedText("ReferenceTerminalOpened", _repository.RootPath));
             }
             catch (Exception exception)
             {
@@ -1567,7 +1586,7 @@ namespace Bough.App.ViewModels
             try
             {
                 _folderLauncher.Open(repository);
-                StatusMessage = _stringHelper.Format("ReferenceFolderOpened", repository.RootPath);
+                SetStatusMessage(new LocalizedText("ReferenceFolderOpened", repository.RootPath));
             }
             catch (Exception exception)
             {
@@ -1750,17 +1769,6 @@ namespace Bough.App.ViewModels
 
         public override void RefreshLocalization()
         {
-            if (_statusFailure != null)
-            {
-                SetFailureStatusMessage(_statusFailure);
-            }
-            else
-            {
-                if (_repository == null)
-                {
-                    StatusMessage = _stringHelper.GetString("ReferenceSwitchRepositoryRequired");
-                }
-            }
             foreach (ReferenceTreeNode root in _treeRoots)
             {
                 RefreshTreeLocalization(root);

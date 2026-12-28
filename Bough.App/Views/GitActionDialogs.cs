@@ -52,11 +52,6 @@ namespace Bough.App.Views
             throw new ArgumentNullException(nameof(stringHelper));
         }
 
-        public static string FormatTagText(string name, string value, StringHelper stringHelper = null)
-        {
-            return string.Format(CultureInfo.CurrentCulture, TagText(name, stringHelper), value);
-        }
-
         public static async Task<bool> ConfirmAsync(Window owner, string title, string message, string confirmText, StringHelper stringHelper = null)
         {
             Window dialog = CreateWindow(title);

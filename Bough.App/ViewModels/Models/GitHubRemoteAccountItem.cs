@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Bough.Core.Git.Models;
 
 namespace Bough.App.ViewModels.Models
@@ -132,8 +133,29 @@ namespace Bough.App.ViewModels.Models
             {
                 if (SetProperty(ref _candidateName, value))
                 {
+                    OnPropertyChanged(nameof(SelectedKnownAccount));
                     OnPropertyChanged(nameof(CanApply));
                 }
+            }
+        }
+        // The list loses its choice when another name is typed. That must not clear the typed name.
+        public string SelectedKnownAccount
+        {
+            get
+            {
+                if (KnownAccounts.Contains(CandidateName) == false)
+                {
+                    return null;
+                }
+                return CandidateName;
+            }
+            set
+            {
+                if (value == null)
+                {
+                    return;
+                }
+                CandidateName = value;
             }
         }
         public string SelectionPreviewText { get { return _selectionPreviewText; } set { SetProperty(ref _selectionPreviewText, value); } }

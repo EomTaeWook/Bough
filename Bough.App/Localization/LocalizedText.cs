@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace Bough.App.Localization
@@ -8,6 +9,7 @@ namespace Bough.App.Localization
         private readonly string _key;
         private readonly object[] _arguments;
         private readonly Exception _error;
+        private readonly object[] _lines;
 
         public LocalizedText(string key, params object[] arguments)
         {
@@ -20,6 +22,17 @@ namespace Bough.App.Localization
             _error = error;
         }
 
+        private LocalizedText(object[] lines)
+        {
+            _lines = lines;
+        }
+
+        // Each line is another LocalizedText or a text that stays as it is, such as a path.
+        public static LocalizedText Lines(params object[] lines)
+        {
+            return new LocalizedText(lines);
+        }
+
         // True when this text is the given message or was made from it.
         public bool Includes(string message, StringHelper strings)
         {
@@ -27,11 +40,12 @@ namespace Bough.App.Localization
             {
                 return true;
             }
-            if (_arguments == null)
+            object[] parts = _lines ?? _arguments;
+            if (parts == null)
             {
                 return false;
             }
-            return _arguments.OfType<LocalizedText>().Any(text => text.Includes(message, strings));
+            return parts.OfType<LocalizedText>().Any(text => text.Includes(message, strings));
         }
 
         public string GetText(StringHelper strings)
@@ -39,6 +53,10 @@ namespace Bough.App.Localization
             if (_error != null)
             {
                 return new GitErrorLocalizer(strings).GetDisplayMessage(_error);
+            }
+            if (_lines != null)
+            {
+                return GetLines(strings);
             }
             if (string.IsNullOrEmpty(_key))
             {
@@ -57,6 +75,29 @@ namespace Bough.App.Localization
                 }
             }
             return strings.Format(_key, arguments) ?? _key;
+        }
+
+        private string GetLines(StringHelper strings)
+        {
+            List<string> texts = new();
+            foreach (object line in _lines)
+            {
+                string text = line as string;
+                if (line is LocalizedText localized)
+                {
+                    text = localized.GetText(strings);
+                }
+                if (string.IsNullOrWhiteSpace(text) == true)
+                {
+                    continue;
+                }
+                if (texts.Contains(text) == true)
+                {
+                    continue;
+                }
+                texts.Add(text);
+            }
+            return string.Join(Environment.NewLine, texts);
         }
     }
 }

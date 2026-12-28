@@ -71,6 +71,7 @@ namespace Bough.App.ViewModels
         private string _currentChoiceText;
         private ConflictStageResult _stageResult;
         private ConflictBatchStageResult _batchStageResult;
+        private ConflictBatchStageResult _batchStageResultBeforeRefresh;
         private bool _isBatchStaging;
         private string _queueStatusText = string.Empty;
         private bool _hasDocument;
@@ -625,10 +626,17 @@ namespace Bough.App.ViewModels
 
             _repository = repository;
             // A refresh binds the same repository again while the remaining files are still being staged.
-            bool keepBatch = rootChanged == false && IsBatchStaging;
+            // It does not answer a failure either, so the reason stays until the new list of conflicts is known.
+            bool keepBatch = rootChanged == false && (IsBatchStaging || HasBatchStageIssues);
             if (keepBatch == false)
             {
                 _stagePresenter.InvalidateBatch();
+            }
+            _batchStageResultBeforeRefresh = _batchStageResult;
+            ConflictStageResult failure = null;
+            if (rootChanged == false)
+            {
+                failure = GetStageFailure();
             }
             if (repository == null)
             {
@@ -640,6 +648,7 @@ namespace Bough.App.ViewModels
             }
             _requestVersion++;
             _stagePresenter.Invalidate();
+            SetStageResult(failure);
             _loadVersion++;
             IsBusy = IsBatchStaging;
             if (rootChanged == false)
@@ -698,6 +707,10 @@ namespace Bough.App.ViewModels
         public void DiscardClosedWindowEdits()
         {
             ClearDocument();
+            if (IsBatchStaging == false)
+            {
+                SetBatchStageResult(null);
+            }
         }
 
         public async Task<bool> ApplyPathsAsync(GitRepository repository, IReadOnlyList<string> paths, Func<GitConflictFile> getConflictToPreserve = null)
@@ -709,7 +722,16 @@ namespace Bough.App.ViewModels
 
             GitConflictFile conflictToPreserve = getConflictToPreserve?.Invoke();
             int request = ++_requestVersion;
+            ConflictStageResult failure = GetStageFailure();
             _stagePresenter.Invalidate();
+            if (failure != null)
+            {
+                if (paths.Contains(failure.Path) == true)
+                {
+                    SetStageResult(failure);
+                }
+            }
+            RemoveSettledBatchResult(paths);
             string previousPath = _currentConflict?.RelativePath ?? _selectedFile?.RelativePath ?? string.Empty;
             bool preserveDraft = HasUnsavedConflictEdits;
             SetSelectedFile(null);
@@ -791,6 +813,39 @@ namespace Bough.App.ViewModels
             return ReferenceEquals(_repository, repository);
         }
 
+        private ConflictStageResult GetStageFailure()
+        {
+            if (_stageResult == null)
+            {
+                return null;
+            }
+            if (_stageResult.WasStaged == true)
+            {
+                return null;
+            }
+            return _stageResult;
+        }
+
+        // Only a result that is older than the refresh is removed. A batch that ends now still has to show its result.
+        private void RemoveSettledBatchResult(IReadOnlyList<string> paths)
+        {
+            if (_batchStageResult == null)
+            {
+                return;
+            }
+            if (ReferenceEquals(_batchStageResult, _batchStageResultBeforeRefresh) == false)
+            {
+                return;
+            }
+            IEnumerable<string> openPaths = _batchStageResult.Files.Where(file => file.WasStaged == false)
+                .Select(file => file.Path).Concat(_batchStageResult.Excluded.Keys);
+            if (openPaths.Any(path => paths.Contains(path)) == true)
+            {
+                return;
+            }
+            SetBatchStageResult(null);
+        }
+
         public void SelectPath(string path)
         {
             ConflictFileItem file = ConflictFiles.FirstOrDefault(item => item.RelativePath == path);
@@ -819,6 +874,7 @@ namespace Bough.App.ViewModels
             _currentConflict = conflict;
             OnPropertyChanged(nameof(OursFileStatusText));
             OnPropertyChanged(nameof(TheirsFileStatusText));
+            ConflictStageResult failure = GetStageFailure();
             _stagePresenter.Invalidate();
             _isRebaseConflict = isRebaseConflict;
             _isRevertConflict = _isRevertInProgress;
@@ -865,6 +921,8 @@ namespace Bough.App.ViewModels
             _loadedResultText = ResultText;
             _loadedResultFileDeleted = IsResultFileDeleted;
             OnPropertyChanged(nameof(HasUnsavedConflictEdits));
+            // Reading the file again is not an edit, so the reason of a failed stage stays.
+            SetStageResult(failure);
             HasDocument = true;
             ShowCurrentHunk();
             SetLocalizedStatusMessage(new LocalizedText("ResolveConflictsPrompt", _document.Hunks.Count));

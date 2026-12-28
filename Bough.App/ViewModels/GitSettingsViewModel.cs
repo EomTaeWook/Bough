@@ -1176,13 +1176,15 @@ namespace Bough.App.ViewModels
                 {
                     foreach (GitHubRemoteAccountItem item in _gitHubRemotes)
                     {
-                        if (string.IsNullOrWhiteSpace(item.CandidateName) == true)
+                        if (item.HasAccountData == false)
                         {
+                            // The input is not shown until the account has been read.
                             continue;
                         }
-                        if (item.CandidateName != item.SelectedUserName)
+                        string typedName = item.CandidateName ?? string.Empty;
+                        if (typedName != item.SelectedUserName)
                         {
-                            typedNames[item.RemoteName] = item.CandidateName;
+                            typedNames[item.RemoteName] = typedName;
                         }
                     }
                 }

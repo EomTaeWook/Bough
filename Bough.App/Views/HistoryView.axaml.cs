@@ -522,7 +522,7 @@ namespace Bough.App.Views
             string root = _menuRepositoryRoot;
             await GitActionDialogs.RequestTagAsync(owner, hash, async name =>
             {
-                string success = GitActionDialogs.FormatTagText("ReferenceLocalTagCreated", name.Trim(), viewModel.Strings);
+                LocalizedText success = new("ReferenceLocalTagCreated", name.Trim());
                 bool created = await viewModel.CreateTagAsync(root, hash, name, success);
                 if (created)
                 {

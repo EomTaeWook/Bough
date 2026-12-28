@@ -40,15 +40,13 @@ namespace Bough.App.ViewModels
         private string _repositoryName;
         private string _repositoryMeta;
         private LocalizedText _applicationUpdateStartupError;
-        private string _statusMessage;
-        private string _mainStatusMessage;
+        private LocalizedText _statusText;
+        private LocalizedText _mainStatusText;
         private object _mainStatusSource;
-        private string _actionResult;
+        private LocalizedText _actionResult;
         private bool _actionNeedsRefresh;
-        private LocalizedText _actionResultText;
         private int _actionVersion;
         private LocalizedText[] _mainStatusErrors = Array.Empty<LocalizedText>();
-        private string[] _mainStatusErrorTexts = Array.Empty<string>();
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -75,6 +73,7 @@ namespace Bough.App.ViewModels
         private int _repositoryRequestVersion;
         private int _historyReferenceChangeVersion;
         private int _tagCommitSelectionRequestVersion;
+        private int _stashSelectionRequestVersion;
         private CancellationTokenSource _repositoryOpenCancellation;
 
         public MainWindowViewModel(GitRepositoryService repositoryService, GitCommitActionService actionService, GitOperationQueue operationQueue, MainWindowChildren children, ConflictResolutionViewModel conflicts, RepositoryListViewModel repositoryList, StringHelper stringHelper, GitErrorLocalizer errorLocalizer, GitSettingsService settingsService, GitRemoteOperationService remoteService)
@@ -109,7 +108,7 @@ namespace Bough.App.ViewModels
             _operationQueue.StateChanged += OnGitOperationQueueStateChanged;
             History.RepositoryChanged += OnHistoryRepositoryChanged;
             History.ReferenceRefreshRequired += OnReferenceRefreshRequired;
-            History.ActionMessage += message => StatusMessage = message;
+            History.ActionMessage += message => SetStatusMessage(message, true);
             History.ActionCompleted += ReportActionResult;
             History.ActionRefreshFailed += ReportActionRefreshFailure;
             History.FileRestored += OnHistoryFileRestored;
@@ -118,9 +117,8 @@ namespace Bough.App.ViewModels
             LocalChanges.PropertyChanged += OnLocalChangesPropertyChanged;
             LocalChanges.Stashes.PropertyChanged += OnStashPropertyChanged;
             References.ActionCompleted += ReportActionResult;
-            References.ActionFailed += message => StatusMessage = message;
+            References.ActionFailed += message => SetStatusMessage(message, true);
             References.ActionRefreshFailed += ReportActionRefreshFailure;
-            References.TagPushReported += ReportTagPushResult;
             References.RepositoryChanged += OnReferenceRepositoryChanged;
             References.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             References.TagCommitSelected += OnTagCommitSelected;
@@ -131,8 +129,6 @@ namespace Bough.App.ViewModels
             LocalChanges.ResolveRequested += OnLocalResolveRequested;
             _repositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
             _repositoryMeta = _stringHelper.GetString("RepositorySidebarHint");
-            _statusMessage = string.Empty;
-            _mainStatusMessage = string.Empty;
             RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanRefresh);
             ShowHistoryCommand = new AsyncRelayCommand(ShowHistoryAsync, CanNavigate);
             ShowLocalChangesCommand = new AsyncRelayCommand(ShowLocalChangesAsync, CanNavigate);
@@ -185,7 +181,6 @@ namespace Bough.App.ViewModels
         public override void RefreshLocalization()
         {
             RepositoryList.RefreshLocalization();
-            RefreshMainStatusLocalization();
             if (HasRepository == false)
             {
                 RepositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
@@ -536,15 +531,16 @@ namespace Bough.App.ViewModels
             }
         }
 
+        // The texts are read in the current language, so a language change also translates a message that is already shown.
         public string StatusMessage
         {
             get
             {
-                return _statusMessage;
-            }
-            private set
-            {
-                SetStatusMessage(value, true);
+                if (_statusText == null)
+                {
+                    return string.Empty;
+                }
+                return _statusText.GetText(_stringHelper);
             }
         }
 
@@ -552,101 +548,61 @@ namespace Bough.App.ViewModels
         {
             get
             {
-                return _mainStatusMessage;
-            }
-            private set
-            {
-                if (SetProperty(ref _mainStatusMessage, value) == true)
+                if (_mainStatusText == null)
                 {
-                    NotifySidebarStatusChanged();
+                    return string.Empty;
                 }
+                return _mainStatusText.GetText(_stringHelper);
             }
         }
 
         // The errors are the ones that the message already tells.
-        private void SetStatusMessage(string message, bool showInMainWindow, params LocalizedText[] errors)
+        private void SetStatusMessage(LocalizedText message, bool showInMainWindow, params LocalizedText[] errors)
         {
-            SetProperty(ref _statusMessage, message);
+            string previousMessage = StatusMessage;
+            string previousMainMessage = MainStatusMessage;
+            _statusText = message;
+            _mainStatusText = null;
             _mainStatusSource = null;
             _mainStatusErrors = errors;
-            _mainStatusErrorTexts = errors.Select(error => error.GetText(_stringHelper)).ToArray();
             _actionResult = null;
             _actionNeedsRefresh = false;
-            _actionResultText = null;
             if (showInMainWindow == true)
             {
-                if (string.IsNullOrWhiteSpace(message) == false)
+                _mainStatusText = message;
+                if (string.IsNullOrWhiteSpace(MainStatusMessage) == false)
                 {
                     _mainStatusSource = new object();
                 }
-                MainStatusMessage = message;
-                return;
             }
-            MainStatusMessage = string.Empty;
+            if (StatusMessage != previousMessage)
+            {
+                OnPropertyChanged(nameof(StatusMessage));
+            }
+            if (MainStatusMessage != previousMainMessage)
+            {
+                OnPropertyChanged(nameof(MainStatusMessage));
+                NotifySidebarStatusChanged();
+            }
         }
 
         // The result of a finished action stays until the next Git operation starts or another message replaces it.
         // It needs no answer from the user, so it does not keep a closing window open.
-        private void ReportActionResult(string message)
+        private void ReportActionResult(LocalizedText result)
         {
-            StatusMessage = message;
+            SetStatusMessage(result, true);
             _mainStatusSource = null;
-            _actionResult = message;
+            _actionResult = result;
             _actionVersion++;
         }
 
         // The action finished but the screen could not be read again, so the message asks for a refresh.
-        private void ReportActionRefreshFailure(string actionResult, string message, LocalizedText error)
+        private void ReportActionRefreshFailure(LocalizedText actionResult, LocalizedText message)
         {
-            if (error == null)
-            {
-                StatusMessage = message;
-            }
-            else
-            {
-                SetStatusMessage(message, true, error);
-            }
+            SetStatusMessage(message, true, message);
             _actionResult = actionResult;
             _actionNeedsRefresh = true;
             _actionVersion++;
-        }
-
-        private void ReportTagPushResult(LocalizedText result)
-        {
-            ReportActionResult(result.GetText(_stringHelper));
-            // The original text lets a language change translate the shown result again.
-            _actionResultText = result;
-        }
-
-        // The errors are translated where they stand, because a notice can hold one inside its own sentence.
-        private void RefreshMainStatusLocalization()
-        {
-            string message = _mainStatusMessage;
-            // A longer error goes first because it can hold the words of a shorter one.
-            foreach (int index in Enumerable.Range(0, _mainStatusErrors.Length).OrderByDescending(item => _mainStatusErrorTexts[item].Length).ToArray())
-            {
-                string shown = _mainStatusErrorTexts[index];
-                string text = _mainStatusErrors[index].GetText(_stringHelper);
-                _mainStatusErrorTexts[index] = text;
-                if (shown.Length > 0)
-                {
-                    message = message.Replace(shown, text);
-                }
-            }
-            if (_actionResultText != null)
-            {
-                string result = _actionResultText.GetText(_stringHelper);
-                message = message.Replace(_actionResult, result);
-                _actionResult = result;
-            }
-            if (message == _mainStatusMessage)
-            {
-                return;
-            }
-            // The source stays the same because this is not a new message for a closing window.
-            _statusMessage = message;
-            OnPropertyChanged(nameof(StatusMessage));
-            MainStatusMessage = message;
         }
 
         // The errors of one refresh share a list, so that a later error does not hide an earlier one.
@@ -660,28 +616,15 @@ namespace Bough.App.ViewModels
         // A failed read adds its error to a finished action's result instead of replacing it.
         private void ReportReadErrors(List<LocalizedText> errors)
         {
-            string actionResult = _actionResult;
-            LocalizedText resultText = _actionResultText;
-            SetStatusMessage(JoinReadErrors(errors, actionResult), true, errors.ToArray());
+            LocalizedText actionResult = _actionResult;
+            // The errors come first because the status area shows only two lines.
+            SetStatusMessage(LocalizedText.Lines([.. errors, actionResult]), true, errors.ToArray());
             if (actionResult == null)
             {
                 return;
             }
             _actionResult = actionResult;
-            _actionResultText = resultText;
             _actionNeedsRefresh = true;
-        }
-
-        // The errors come first because the status area shows only two lines.
-        private string JoinReadErrors(IReadOnlyList<LocalizedText> errors, string actionResult)
-        {
-            List<string> messages = new();
-            foreach (LocalizedText error in errors)
-            {
-                AddSidebarStatusMessage(messages, error.GetText(_stringHelper));
-            }
-            AddSidebarStatusMessage(messages, actionResult);
-            return string.Join(Environment.NewLine, messages);
         }
 
         // A finished refresh puts its new errors in place of the old ones, next to the last action's result.
@@ -773,14 +716,12 @@ namespace Bough.App.ViewModels
         {
             if (_actionNeedsRefresh == true)
             {
-                LocalizedText resultText = _actionResultText;
                 ReportActionResult(_actionResult);
-                _actionResultText = resultText;
                 return;
             }
             if (_mainStatusErrors.Length > 0)
             {
-                SetStatusMessage(string.Empty, false);
+                SetStatusMessage(null, false);
             }
         }
 
@@ -803,7 +744,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            SetStatusMessage(string.Empty, false);
+            SetStatusMessage(null, false);
         }
 
         public bool IsRepositoryStartView
@@ -895,7 +836,7 @@ namespace Bough.App.ViewModels
             _closeWaitMessages = Array.Empty<WorkMessage>();
             _isCloseWaiting = false;
             bool hasNewMessage = false;
-            List<string> hiddenMessages = new();
+            List<object> hiddenMessages = new();
             List<LocalizedText> errors = new(_mainStatusErrors);
             foreach (WorkMessage message in GetWorkMessages())
             {
@@ -908,20 +849,22 @@ namespace Bough.App.ViewModels
                 {
                     continue;
                 }
-                AddSidebarStatusMessage(hiddenMessages, message.Text);
+                if (string.IsNullOrWhiteSpace(message.Text) == true)
+                {
+                    continue;
+                }
                 if (message.Source is LocalizedText error)
                 {
+                    hiddenMessages.Add(error);
                     errors.Add(error);
+                    continue;
                 }
+                hiddenMessages.Add(message.Text);
             }
             if (hiddenMessages.Count > 0)
             {
                 // The message can belong to a screen that is not open.
-                if (MainStatusMessage.Length > 0)
-                {
-                    hiddenMessages.Insert(0, MainStatusMessage);
-                }
-                SetStatusMessage(string.Join(Environment.NewLine, hiddenMessages), true, errors.ToArray());
+                SetStatusMessage(LocalizedText.Lines([_mainStatusText, .. hiddenMessages]), true, errors.ToArray());
             }
             NotifySidebarStatusChanged();
             return hasNewMessage;
@@ -959,11 +902,11 @@ namespace Bough.App.ViewModels
             }
             catch (IOException exception)
             {
-                StatusMessage = _stringHelper.Format("RepositoryListSaveFailed", _errorLocalizer.GetDisplayMessage(exception));
+                SetStatusMessage(new LocalizedText("RepositoryListSaveFailed", new LocalizedText(exception)), true);
             }
             catch (UnauthorizedAccessException exception)
             {
-                StatusMessage = _stringHelper.Format("RepositoryListSaveFailed", _errorLocalizer.GetDisplayMessage(exception));
+                SetStatusMessage(new LocalizedText("RepositoryListSaveFailed", new LocalizedText(exception)), true);
             }
         }
 
@@ -982,14 +925,14 @@ namespace Bough.App.ViewModels
                     return;
                 }
             }
-            StatusMessage = _stringHelper.Format("CloneOpenFailed", StatusMessage);
+            SetStatusMessage(new LocalizedText("CloneOpenFailed", _statusText), true);
         }
 
         public async Task OpenRepositoryAsync(string path)
         {
             if (string.IsNullOrWhiteSpace(path) == true)
             {
-                StatusMessage = _stringHelper.GetString("MainSelectRepositoryPath");
+                SetStatusMessage(new LocalizedText("MainSelectRepositoryPath"), true);
                 return;
             }
             string requestedPath;
@@ -999,17 +942,17 @@ namespace Bough.App.ViewModels
             }
             catch (ArgumentException)
             {
-                StatusMessage = _stringHelper.Format("MainInvalidRepositoryPath", path);
+                SetStatusMessage(new LocalizedText("MainInvalidRepositoryPath", path), true);
                 return;
             }
             catch (NotSupportedException)
             {
-                StatusMessage = _stringHelper.Format("MainInvalidRepositoryPath", path);
+                SetStatusMessage(new LocalizedText("MainInvalidRepositoryPath", path), true);
                 return;
             }
             catch (PathTooLongException)
             {
-                StatusMessage = _stringHelper.Format("MainInvalidRepositoryPath", path);
+                SetStatusMessage(new LocalizedText("MainInvalidRepositoryPath", path), true);
                 return;
             }
 
@@ -1033,7 +976,7 @@ namespace Bough.App.ViewModels
                 RepositoryName = requestedPath;
             }
             RepositoryMeta = requestedPath;
-            StatusMessage = $"{_stringHelper.GetString("OpenGitRepository")}… {requestedPath}";
+            SetStatusMessage(LocalizedText.Lines($"{_stringHelper.GetString("OpenGitRepository")}… {requestedPath}"), true);
             RepositoryList.SetActive(requestedPath);
             IsHistoryView = false;
             IsLocalChangesView = true;
@@ -1068,7 +1011,7 @@ namespace Bough.App.ViewModels
                 if (request == _repositoryRequestVersion)
                 {
                     RepositoryList.SetActive(null);
-                    StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                    SetStatusMessage(new LocalizedText(exception), true);
                 }
                 return;
             }
@@ -1096,7 +1039,7 @@ namespace Bough.App.ViewModels
             HasRepository = true;
             RepositoryName = opened.DisplayName;
             RepositoryMeta = FormatRepositoryMeta(opened);
-            SetStatusMessage(opened.RootPath, false);
+            SetStatusMessage(LocalizedText.Lines(opened.RootPath), false);
             RepositoryList.RememberOpened(opened.RootPath);
             _ = StartRepositoryAreaLoads(opened, request, false, new List<LocalizedText>());
             _autoFetchPresenter.ContextChanged();
@@ -1106,11 +1049,11 @@ namespace Bough.App.ViewModels
             }
             catch (IOException exception)
             {
-                StatusMessage = _stringHelper.Format("RepositoryListSaveFailed", _errorLocalizer.GetDisplayMessage(exception));
+                SetStatusMessage(new LocalizedText("RepositoryListSaveFailed", new LocalizedText(exception)), true);
             }
             catch (UnauthorizedAccessException exception)
             {
-                StatusMessage = _stringHelper.Format("RepositoryListSaveFailed", _errorLocalizer.GetDisplayMessage(exception));
+                SetStatusMessage(new LocalizedText("RepositoryListSaveFailed", new LocalizedText(exception)), true);
             }
         }
 
@@ -1293,7 +1236,7 @@ namespace Bough.App.ViewModels
                 IsLocalChangesView = true;
                 IsStashView = false;
                 IsGitSettingsView = false;
-                SetStatusMessage(_stringHelper.GetString("RepositoryRemoved"), false);
+                SetStatusMessage(new LocalizedText("RepositoryRemoved"), false);
             }
 
             try
@@ -1302,11 +1245,11 @@ namespace Bough.App.ViewModels
             }
             catch (IOException exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
             }
             catch (UnauthorizedAccessException exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
             }
         }
 
@@ -1451,7 +1394,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                ReportActionResult(_stringHelper.Format("MainWorkingFileRestored", path));
+                ReportActionResult(new LocalizedText("MainWorkingFileRestored", path));
             }
             catch (Exception exception)
             {
@@ -1459,7 +1402,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
             }
         }
 
@@ -1509,7 +1452,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+            SetStatusMessage(new LocalizedText(exception), true);
         }
 
         private async Task ApplyActionRepositoryAsync(GitRepository updated, bool refreshReferences, bool refreshRemote, bool refreshHistory)
@@ -1686,7 +1629,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
             }
         }
 
@@ -1766,6 +1709,12 @@ namespace Bough.App.ViewModels
             IsGitSettingsView = false;
             string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
+            if (commitHash != null)
+            {
+                _stashSelectionRequestVersion++;
+            }
+            int stashRequest = _stashSelectionRequestVersion;
+            string previousHash = LocalChanges.Stashes.SelectedStash?.CommitHash;
             try
             {
                 GitRepository loaded = null;
@@ -1778,19 +1727,41 @@ namespace Bough.App.ViewModels
                     {
                         return;
                     }
+                    if (stashRequest != _stashSelectionRequestVersion)
+                    {
+                        return;
+                    }
                 }
                 if (IsStashView == false)
                 {
                     return;
                 }
-                if (commitHash != null)
+                if (commitHash == null)
                 {
-                    LocalChanges.Stashes.SelectedStash = LocalChanges.Stashes.Stashes.FirstOrDefault(item => item.CommitHash == commitHash);
+                    return;
                 }
+                GitStashEntry selected = LocalChanges.Stashes.SelectedStash;
+                if (selected != null)
+                {
+                    if (selected.CommitHash != previousHash)
+                    {
+                        // Another entry was chosen in the list during the read.
+                        return;
+                    }
+                }
+                LocalChanges.Stashes.SelectedStash = LocalChanges.Stashes.Stashes.FirstOrDefault(item => item.CommitHash == commitHash);
             }
             catch (Exception exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
+                {
+                    return;
+                }
+                if (stashRequest != _stashSelectionRequestVersion)
+                {
+                    return;
+                }
+                SetStatusMessage(new LocalizedText(exception), true);
             }
         }
 
@@ -1803,14 +1774,14 @@ namespace Bough.App.ViewModels
             string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
             _historyReferenceVersions[repositoryRoot] = ++_historyReferenceChangeVersion;
-            string completionMessage;
+            LocalizedText completionMessage;
             if (string.IsNullOrWhiteSpace(commitHash))
             {
-                completionMessage = _stringHelper.GetString("LocalCommittedWithoutHash");
+                completionMessage = new LocalizedText("LocalCommittedWithoutHash");
             }
             else
             {
-                completionMessage = _stringHelper.Format("MainCommitCompleted", commitHash);
+                completionMessage = new LocalizedText("MainCommitCompleted", commitHash);
             }
             SetStatusMessage(completionMessage, false);
             bool pushAfterCommit = _settingsService.PushAfterCommit;
@@ -1860,9 +1831,9 @@ namespace Bough.App.ViewModels
                 }
                 if (pushAfterCommit == true)
                 {
-                    completionMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
+                    completionMessage = new LocalizedText("PushAfterCommitNotStarted");
                 }
-                StatusMessage = completionMessage + Environment.NewLine + _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(LocalizedText.Lines(completionMessage, new LocalizedText(exception)), true);
                 return;
             }
             await PushAfterCommitAsync(repositoryRoot, request, commitHash);
@@ -1877,7 +1848,7 @@ namespace Bough.App.ViewModels
             GitRemoteState state = RemoteOperations.RemoteState;
             if (state == null)
             {
-                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
+                SetStatusMessage(new LocalizedText("PushAfterCommitNotStarted"), true);
                 return;
             }
             if (state.Remotes.Count == 0)
@@ -1887,17 +1858,17 @@ namespace Bough.App.ViewModels
             // Only the branch whose tip is this commit may be pushed.
             if (state.HeadHash != commitHash)
             {
-                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
+                SetStatusMessage(new LocalizedText("PushAfterCommitNotStarted"), true);
                 return;
             }
             if (state.IsDetached == true)
             {
-                StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
+                SetStatusMessage(new LocalizedText("PushAfterCommitNotStarted"), true);
                 return;
             }
             if (state.HasUpstream == false)
             {
-                StatusMessage = _stringHelper.GetString("PushAfterCommitNoUpstream");
+                SetStatusMessage(new LocalizedText("PushAfterCommitNoUpstream"), true);
                 return;
             }
 
@@ -1915,7 +1886,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
                 return;
             }
             if (started == true)
@@ -1926,7 +1897,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            StatusMessage = _stringHelper.GetString("PushAfterCommitNotStarted");
+            SetStatusMessage(new LocalizedText("PushAfterCommitNotStarted"), true);
         }
 
         private async void OnLocalResolveRequested(string path)
@@ -1943,7 +1914,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                SetStatusMessage(new LocalizedText(exception), true);
             }
         }
 
@@ -2034,7 +2005,7 @@ namespace Bough.App.ViewModels
                 result.WorktreeMayHaveChanged, result.StashesMayHaveChanged, status, errorText, errors);
             if (string.IsNullOrWhiteSpace(completion.ErrorText) == false)
             {
-                StatusMessage = completion.ErrorText;
+                SetStatusMessage(LocalizedText.Lines(errors.ToArray()), true);
             }
             return completion;
         }
@@ -2110,7 +2081,7 @@ namespace Bough.App.ViewModels
             {
                 if (request == _repositoryRequestVersion)
                 {
-                    StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                    SetStatusMessage(new LocalizedText(exception), true);
                 }
             }
         }
@@ -2268,12 +2239,12 @@ namespace Bough.App.ViewModels
                 _autoOpenedConflicts.Remove(repository.RootPath);
                 if (Conflicts.HasUnsavedConflictEdits)
                 {
-                    StatusMessage = Conflicts.StatusMessage;
+                    SetStatusMessage(new LocalizedText("ConflictResolvedExternallyWithUnsavedEdits"), true);
                     return;
                 }
                 if (KeepsStatusMessage(repository) == false)
                 {
-                    SetStatusMessage(_stringHelper.GetString("NoUnresolvedConflicts"), false);
+                    SetStatusMessage(new LocalizedText("NoUnresolvedConflicts"), false);
                 }
                 if (Conflicts.IsBatchStaging)
                 {
@@ -2314,7 +2285,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            SetStatusMessage(_stringHelper.Format("FileStaged", stagedPath), false);
+            SetStatusMessage(new LocalizedText("FileStaged", stagedPath), false);
         }
 
         public async Task RefreshConflictStateAsync(GitRepository repository, Func<GitConflictFile> getConflictToPreserve = null)
@@ -2363,7 +2334,7 @@ namespace Bough.App.ViewModels
 
         internal void ReportRevertFailure(Exception exception)
         {
-            StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+            SetStatusMessage(new LocalizedText(exception), true);
         }
 
         private void ClearRevertState()
@@ -2412,36 +2383,36 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                SetStatusMessage(_errorLocalizer.GetDisplayMessage(result.OperationError), true);
+                SetStatusMessage(new LocalizedText(result.OperationError), true);
                 return;
             }
-            string message;
+            LocalizedText actionResult;
             switch (result.Outcome)
             {
                 case GitRevertOutcome.Completed:
                     string shortHash = targetHash.Substring(0, Math.Min(8, targetHash.Length));
-                    message = _stringHelper.Format("HistoryRevertSucceeded", shortHash);
+                    actionResult = new LocalizedText("HistoryRevertSucceeded", shortHash);
                     break;
                 case GitRevertOutcome.Aborted:
-                    message = _stringHelper.GetString("HistoryRevertAborted");
+                    actionResult = new LocalizedText("HistoryRevertAborted");
                     break;
                 case GitRevertOutcome.Paused:
-                    message = _stringHelper.GetString("HistoryRevertPaused");
+                    actionResult = new LocalizedText("HistoryRevertPaused");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(result));
             }
-            string actionResult = message;
+            LocalizedText operationError = null;
             if (result.OperationError != null)
             {
-                message += Environment.NewLine + _errorLocalizer.GetDisplayMessage(result.OperationError);
+                operationError = new LocalizedText(result.OperationError);
             }
             LocalizedText refreshError = null;
             if (result.ReadError != null)
             {
                 refreshError = new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError));
-                message += Environment.NewLine + refreshError.GetText(_stringHelper);
             }
+            LocalizedText message = LocalizedText.Lines(actionResult, operationError, refreshError);
             if (result.Outcome == GitRevertOutcome.Paused)
             {
                 SetStatusMessage(message, true);
@@ -2454,10 +2425,10 @@ namespace Bough.App.ViewModels
             }
             if (result.ReadError != null)
             {
-                ReportActionRefreshFailure(actionResult, refreshError.GetText(_stringHelper) + Environment.NewLine + actionResult, refreshError);
+                ReportActionRefreshFailure(actionResult, LocalizedText.Lines(refreshError, actionResult));
                 return;
             }
-            ReportActionResult(message);
+            ReportActionResult(actionResult);
         }
 
         private async Task ContinueRebaseAsync()
@@ -2487,7 +2458,7 @@ namespace Bough.App.ViewModels
                     {
                         if (IsCurrentRootRequest(requestedRepository.RootPath, request))
                         {
-                            StatusMessage = _stringHelper.Format("RebaseNextConflicts", conflicts.Count);
+                            SetStatusMessage(new LocalizedText("RebaseNextConflicts", conflicts.Count), true);
                         }
                         return;
                     }
@@ -2503,17 +2474,17 @@ namespace Bough.App.ViewModels
                     }
                     if (rebaseInProgress)
                     {
-                        StatusMessage = _stringHelper.GetString("RebaseContinueStillInProgress");
+                        SetStatusMessage(new LocalizedText("RebaseContinueStillInProgress"), true);
                         return;
                     }
-                    StatusMessage = _stringHelper.GetString("RebaseContinueCompleted");
+                    SetStatusMessage(new LocalizedText("RebaseContinueCompleted"), true);
                 });
             }
             catch (Exception exception)
             {
                 if (IsCurrentRootRequest(requestedRepository.RootPath, request))
                 {
-                    StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
+                    SetStatusMessage(new LocalizedText(exception), true);
                 }
             }
         }

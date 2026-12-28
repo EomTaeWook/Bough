@@ -250,7 +250,7 @@
                         <TextBlock Text="{Binding SelectedAccountText}" FontSize="12" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding UnavailableReason}" IsVisible="{Binding HasUnavailableReason}"
                                    FontSize="12" Foreground="{DynamicResource BoughBrushWarning}" TextWrapping="Wrap" />
-                        <ComboBox ItemsSource="{Binding KnownAccounts}" SelectedItem="{Binding CandidateName, Mode=TwoWay}"
+                        <ComboBox ItemsSource="{Binding KnownAccounts}" SelectedItem="{Binding SelectedKnownAccount, Mode=TwoWay}"
                                   IsEnabled="{Binding CanChange}" PlaceholderText="{Binding ExistingAccountPlaceholder}" />
                         <TextBox Text="{Binding CandidateName, Mode=TwoWay}" IsEnabled="{Binding CanChange}"
                                  PlaceholderText="{Binding UserNamePlaceholder}" AutomationProperties.Name="{Binding RemoteUserNameAutomationName}" />
