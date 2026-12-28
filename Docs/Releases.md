@@ -1,5 +1,18 @@
 # 릴리스
 
+## v1.0.24 정식 릴리스 게시 완료
+
+- 게시일 2026-12-28 (KST)
+- 태그 및 배포 소스 `db2297c67881fcbe301ced6dc0795bbfaec87263`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.24)
+- [Bough-v1.0.24-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.24/Bough-v1.0.24-win-x64.exe) · 104414261바이트 · GitHub digest `sha256:12b15892507f9a63e5741a4eac2670b1044c474ec50a7dc4127ee3d3984f0949`
+- [Bough-v1.0.24-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.24/Bough-v1.0.24-osx-arm64.app.zip) · 44756308바이트 · GitHub digest `sha256:83c3fe51b79ef90c1f8f582ab7f7caa337d1bb78537b5e30509d466fd7b548cc`
+- [Bough-v1.0.24-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.24/Bough-v1.0.24-osx-x64.app.zip) · 46760798바이트 · GitHub digest `sha256:31b3f78bf58760f129d6fe426bca2c56378a118564da94b3f483f34afb156bb5`
+
+v1.0.23 이후의 수정을 모았다. 같은 저장소의 새로 고침이 겹쳐도 브랜치·태그 작업과 되돌리기의 결과, 설정 화면의 입력과 진행 중인 로그인을 유지한다. 새로 고침 중의 커밋과 Amend를 받고, 충돌 스테이징·브랜치 초기화·커밋 체크아웃 뒤에 새로 고침이 막히던 문제를 고쳤다. 새로 고침에서 읽지 못한 영역의 오류를 모두 하단에 표시하고, 읽지 못한 히스토리와 커밋 상세는 다음 새로 고침에서 다시 읽는다. Stash 작업, 커밋 후 자동 Push, 태그·Stash 선택도 같은 기준으로 바꿨으나 v1.0.23에서 문제가 재현되지 않아 릴리스 설명에는 넣지 않았다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.23 등 이전 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. GitHub 로그인은 실제 계정 대신 시험용 명령으로 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
 ## v1.0.23 정식 릴리스 게시 완료
 
 - 게시일 2026-12-28 (KST)
