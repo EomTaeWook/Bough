@@ -239,11 +239,11 @@ namespace Bough.App.ViewModels
         {
             if (_branchSwitchFailure != null)
             {
-                messages.Add(new WorkMessage(_branchSwitchFailure, BranchSwitchFailureMessage));
+                messages.Add(new WorkMessage(_branchSwitchFailure, _branchSwitchFailureText));
             }
             if (_statusFailure != null)
             {
-                messages.Add(new WorkMessage(_statusFailure, StatusMessage));
+                messages.Add(new WorkMessage(_statusFailure, _statusFailure));
             }
         }
 

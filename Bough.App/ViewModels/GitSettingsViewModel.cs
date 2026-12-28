@@ -468,7 +468,7 @@ namespace Bough.App.ViewModels
         {
             if (error != null)
             {
-                messages.Add(new WorkMessage(result, _errorLocalizer.GetDisplayMessage(error)));
+                messages.Add(new WorkMessage(result, new LocalizedText(error)));
             }
         }
 

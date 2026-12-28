@@ -453,7 +453,7 @@ namespace Bough.App.ViewModels
         {
             if (_errorTextLocalization != null)
             {
-                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+                messages.Add(new WorkMessage(_errorTextLocalization, _errorTextLocalization));
             }
         }
 

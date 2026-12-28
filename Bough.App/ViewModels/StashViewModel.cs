@@ -179,12 +179,12 @@ namespace Bough.App.ViewModels
         {
             if (_mutationErrors.Count > 0)
             {
-                messages.Add(new WorkMessage(_mutationErrors, ErrorText));
+                messages.Add(new WorkMessage(_mutationErrors, LocalizedText.Lines(_mutationErrors.ToArray())));
                 return;
             }
             if (_errorTextLocalization != null)
             {
-                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+                messages.Add(new WorkMessage(_errorTextLocalization, _errorTextLocalization));
             }
         }
 
@@ -537,6 +537,8 @@ namespace Bough.App.ViewModels
         public void SuspendPreview() { _previewPresenter.Suspend(); }
 
         public void ResumePreview() { _previewPresenter.Resume(); }
+
+        internal void RestartStoppedPreview() { _previewPresenter.RestartStopped(); }
 
         internal void ApplyPreviewDisplay(GitStashPreview preview)
         {

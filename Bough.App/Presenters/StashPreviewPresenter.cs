@@ -19,6 +19,7 @@ namespace Bough.App.Presenters
         private CancellationTokenSource _activeCancellation;
         private bool _suspended;
         private bool _resumeNeeded;
+        private bool _stopped;
 
         public StashPreviewPresenter(StashViewModel screen, GitStashService service)
         {
@@ -29,6 +30,7 @@ namespace Bough.App.Presenters
         public void Request(GitStashEntry entry)
         {
             Invalidate();
+            _stopped = false;
             _pendingRepository = _screen.CurrentRepository;
             if (_pendingRepository == null)
             {
@@ -49,11 +51,42 @@ namespace Bough.App.Presenters
 
         public void Invalidate()
         {
+            if (IsRequested() == true)
+            {
+                _stopped = true;
+            }
             _version++;
             _pendingEntry = null;
             _pendingRepository = null;
             _resumeNeeded = false;
             _activeCancellation?.Cancel();
+        }
+
+        // A list read stops the preview and requests it again with the new list, but a failed or abandoned read does not.
+        public void RestartStopped()
+        {
+            if (_stopped == false)
+            {
+                return;
+            }
+            if (_screen.SelectedStash == null)
+            {
+                return;
+            }
+            Request(_screen.SelectedStash);
+        }
+
+        private bool IsRequested()
+        {
+            if (_pendingEntry != null)
+            {
+                return true;
+            }
+            if (_resumeNeeded == true)
+            {
+                return true;
+            }
+            return _activeCancellation != null;
         }
 
         public void Suspend()

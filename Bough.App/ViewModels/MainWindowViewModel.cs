@@ -73,7 +73,6 @@ namespace Bough.App.ViewModels
         private int _repositoryRequestVersion;
         private int _historyReferenceChangeVersion;
         private int _tagCommitSelectionRequestVersion;
-        private int _stashSelectionRequestVersion;
         private CancellationTokenSource _repositoryOpenCancellation;
 
         public MainWindowViewModel(GitRepositoryService repositoryService, GitCommitActionService actionService, GitOperationQueue operationQueue, MainWindowChildren children, ConflictResolutionViewModel conflicts, RepositoryListViewModel repositoryList, StringHelper stringHelper, GitErrorLocalizer errorLocalizer, GitSettingsService settingsService, GitRemoteOperationService remoteService)
@@ -653,7 +652,8 @@ namespace Bough.App.ViewModels
                 {
                     continue;
                 }
-                if (errors.Any(item => item.GetText(_stringHelper) == message.Text) == true)
+                string text = message.Text.GetText(_stringHelper);
+                if (errors.Any(item => item.GetText(_stringHelper) == text) == true)
                 {
                     continue;
                 }
@@ -836,7 +836,7 @@ namespace Bough.App.ViewModels
             _closeWaitMessages = Array.Empty<WorkMessage>();
             _isCloseWaiting = false;
             bool hasNewMessage = false;
-            List<object> hiddenMessages = new();
+            List<LocalizedText> hiddenMessages = new();
             List<LocalizedText> errors = new(_mainStatusErrors);
             foreach (WorkMessage message in GetWorkMessages())
             {
@@ -845,21 +845,20 @@ namespace Bough.App.ViewModels
                     continue;
                 }
                 hasNewMessage = true;
-                if (IsShownInSidebar(message.Text) == true)
+                string text = message.Text.GetText(_stringHelper);
+                if (IsShownInSidebar(text) == true)
                 {
                     continue;
                 }
-                if (string.IsNullOrWhiteSpace(message.Text) == true)
+                if (string.IsNullOrWhiteSpace(text) == true)
                 {
-                    continue;
-                }
-                if (message.Source is LocalizedText error)
-                {
-                    hiddenMessages.Add(error);
-                    errors.Add(error);
                     continue;
                 }
                 hiddenMessages.Add(message.Text);
+                if (message.Source is LocalizedText error)
+                {
+                    errors.Add(error);
+                }
             }
             if (hiddenMessages.Count > 0)
             {
@@ -875,7 +874,7 @@ namespace Bough.App.ViewModels
             List<WorkMessage> messages = new();
             if (_mainStatusSource != null)
             {
-                messages.Add(new WorkMessage(_mainStatusSource, MainStatusMessage));
+                messages.Add(new WorkMessage(_mainStatusSource, _mainStatusText));
             }
             LocalChanges.AddWorkMessages(messages);
             LocalChanges.Stashes.AddWorkMessages(messages);
@@ -1711,23 +1710,18 @@ namespace Bough.App.ViewModels
             int request = _repositoryRequestVersion;
             if (commitHash != null)
             {
-                _stashSelectionRequestVersion++;
+                // Selected before the read, so an entry that the user chooses during the read is the later choice and stays.
+                LocalChanges.Stashes.SelectedStash = LocalChanges.Stashes.Stashes.FirstOrDefault(item => item.CommitHash == commitHash);
             }
-            int stashRequest = _stashSelectionRequestVersion;
-            string previousHash = LocalChanges.Stashes.SelectedStash?.CommitHash;
             try
             {
                 GitRepository loaded = null;
                 while (ReferenceEquals(_repository, loaded) == false)
                 {
-                    // A refresh can take over the read, so the list is read again for the clicked entry.
+                    // A refresh can take over the read, so the list is read again.
                     loaded = _repository;
                     await LocalChanges.LoadStashesAsync();
                     if (IsCurrentRootRequest(repositoryRoot, request) == false)
-                    {
-                        return;
-                    }
-                    if (stashRequest != _stashSelectionRequestVersion)
                     {
                         return;
                     }
@@ -1736,28 +1730,11 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (commitHash == null)
-                {
-                    return;
-                }
-                GitStashEntry selected = LocalChanges.Stashes.SelectedStash;
-                if (selected != null)
-                {
-                    if (selected.CommitHash != previousHash)
-                    {
-                        // Another entry was chosen in the list during the read.
-                        return;
-                    }
-                }
-                LocalChanges.Stashes.SelectedStash = LocalChanges.Stashes.Stashes.FirstOrDefault(item => item.CommitHash == commitHash);
+                LocalChanges.Stashes.RestartStoppedPreview();
             }
             catch (Exception exception)
             {
                 if (IsCurrentRootRequest(repositoryRoot, request) == false)
-                {
-                    return;
-                }
-                if (stashRequest != _stashSelectionRequestVersion)
                 {
                     return;
                 }

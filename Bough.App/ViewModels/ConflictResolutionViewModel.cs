@@ -143,12 +143,12 @@ namespace Bough.App.ViewModels
             {
                 if (_stageResult.Succeeded == false)
                 {
-                    messages.Add(new WorkMessage(_stageResult, string.Empty));
+                    messages.Add(new WorkMessage(_stageResult, new LocalizedText(string.Empty)));
                 }
             }
             if (HasBatchStageIssues == true)
             {
-                messages.Add(new WorkMessage(_batchStageResult, string.Empty));
+                messages.Add(new WorkMessage(_batchStageResult, new LocalizedText(string.Empty)));
             }
         }
 

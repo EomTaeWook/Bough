@@ -37,7 +37,7 @@ namespace Bough.App.ViewModels
         {
             if (_readFailure != null)
             {
-                messages.Add(new WorkMessage(_readFailure, StatusText));
+                messages.Add(new WorkMessage(_readFailure, _readFailure));
             }
         }
 

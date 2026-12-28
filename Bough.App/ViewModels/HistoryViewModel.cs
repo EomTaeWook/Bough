@@ -312,15 +312,15 @@ namespace Bough.App.ViewModels
         {
             if (_errorTextLocalization != null)
             {
-                messages.Add(new WorkMessage(_errorTextLocalization, ErrorText));
+                messages.Add(new WorkMessage(_errorTextLocalization, _errorTextLocalization));
             }
             if (_pageErrorTextLocalization != null)
             {
-                messages.Add(new WorkMessage(_pageErrorTextLocalization, PageErrorText));
+                messages.Add(new WorkMessage(_pageErrorTextLocalization, _pageErrorTextLocalization));
             }
             if (_detailError != null)
             {
-                messages.Add(new WorkMessage(_detailError, DetailErrorText));
+                messages.Add(new WorkMessage(_detailError, new LocalizedText(_detailError)));
             }
         }
 
