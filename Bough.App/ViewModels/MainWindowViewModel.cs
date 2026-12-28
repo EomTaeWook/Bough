@@ -46,6 +46,7 @@ namespace Bough.App.ViewModels
         private LocalizedText _actionResultText;
         private int _actionVersion;
         private LocalizedText[] _mainStatusErrors = Array.Empty<LocalizedText>();
+        private string[] _mainStatusErrorTexts = Array.Empty<string>();
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -181,7 +182,7 @@ namespace Bough.App.ViewModels
         public override void RefreshLocalization()
         {
             RepositoryList.RefreshLocalization();
-            RefreshActionLocalization();
+            RefreshMainStatusLocalization();
             if (HasRepository == false)
             {
                 RepositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
@@ -565,6 +566,7 @@ namespace Bough.App.ViewModels
             SetProperty(ref _statusMessage, message);
             _mainStatusSource = null;
             _mainStatusErrors = errors;
+            _mainStatusErrorTexts = errors.Select(error => error.GetText(_stringHelper)).ToArray();
             _actionResult = null;
             _actionNeedsRefresh = false;
             _actionResultText = null;
@@ -613,17 +615,35 @@ namespace Bough.App.ViewModels
             _actionResultText = result;
         }
 
-        private void RefreshActionLocalization()
+        // The errors are translated where they stand, because a notice can hold one inside its own sentence.
+        private void RefreshMainStatusLocalization()
         {
-            if (_actionResultText == null)
+            string message = _mainStatusMessage;
+            // A longer error goes first because it can hold the words of a shorter one.
+            foreach (int index in Enumerable.Range(0, _mainStatusErrors.Length).OrderByDescending(item => _mainStatusErrorTexts[item].Length).ToArray())
+            {
+                string shown = _mainStatusErrorTexts[index];
+                string text = _mainStatusErrors[index].GetText(_stringHelper);
+                _mainStatusErrorTexts[index] = text;
+                if (shown.Length > 0)
+                {
+                    message = message.Replace(shown, text);
+                }
+            }
+            if (_actionResultText != null)
+            {
+                string result = _actionResultText.GetText(_stringHelper);
+                message = message.Replace(_actionResult, result);
+                _actionResult = result;
+            }
+            if (message == _mainStatusMessage)
             {
                 return;
             }
             // The source stays the same because this is not a new message for a closing window.
-            _actionResult = _actionResultText.GetText(_stringHelper);
-            _statusMessage = JoinReadErrors(_mainStatusErrors, _actionResult);
+            _statusMessage = message;
             OnPropertyChanged(nameof(StatusMessage));
-            MainStatusMessage = _statusMessage;
+            MainStatusMessage = message;
         }
 
         // The errors of one refresh share a list, so that a later error does not hide an earlier one.
@@ -1311,13 +1331,10 @@ namespace Bough.App.ViewModels
             Conflicts.BindRepository(repository);
             RepositoryMeta = FormatRepositoryMeta(repository);
             bool loadHistory = IsHistoryView;
-            if (_actionNeedsRefresh == true)
+            if (History.ErrorText.Length > 0)
             {
-                if (History.ErrorText.Length > 0)
-                {
-                    // The failed read is repeated even while another screen is open.
-                    loadHistory = true;
-                }
+                // The failed read is repeated even while another screen is open.
+                loadHistory = true;
             }
             List<WorkMessage> previousMessages = GetWorkMessages();
             List<LocalizedText> errors = new();
