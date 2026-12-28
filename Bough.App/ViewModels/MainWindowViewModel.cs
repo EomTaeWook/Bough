@@ -2018,6 +2018,12 @@ namespace Bough.App.ViewModels
             if (string.IsNullOrWhiteSpace(completion.ErrorText) == false)
             {
                 SetStatusMessage(LocalizedText.Lines(errors.ToArray()), true);
+                return completion;
+            }
+            // The save starts from the local changes, where the stash screen cannot tell its result.
+            if (LocalChanges.Stashes.LastResult != null)
+            {
+                ReportActionResult(LocalChanges.Stashes.LastResult);
             }
             return completion;
         }

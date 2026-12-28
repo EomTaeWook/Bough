@@ -23,7 +23,7 @@
       <TextBox x:Name="MessageInput" MinHeight="32" Text="{Binding StashMessage, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" CornerRadius="6" Background="{DynamicResource BoughBrushInput}" />
     </StackPanel>
     <CheckBox Grid.Row="2" Content="{Binding IncludeUntrackedText}" IsChecked="{Binding IncludeUntracked, Mode=TwoWay}" Foreground="{DynamicResource BoughBrushText}" />
-    <Grid Grid.Row="3" RowDefinitions="Auto,*" RowSpacing="8">
+    <Grid Grid.Row="3" RowDefinitions="Auto,*,Auto" RowSpacing="8">
       <TextBlock Text="{Binding TargetSummaryText}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
       <Border Grid.Row="1" Background="{DynamicResource BoughBrushInset}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="1" CornerRadius="8" Padding="12">
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -36,6 +36,9 @@
         </ItemsControl>
       </ScrollViewer>
       </Border>
+      <ScrollViewer Grid.Row="2" MaxHeight="80" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HasRemainingChanges}">
+        <TextBlock Text="{Binding RemainingChangesText}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" Margin="0,0,12,0" />
+      </ScrollViewer>
     </Grid>
     <ScrollViewer x:Name="ResultArea" Grid.Row="4" MaxHeight="112" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsVisible="False">
       <StackPanel Spacing="8">

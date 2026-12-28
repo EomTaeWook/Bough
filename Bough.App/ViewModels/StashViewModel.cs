@@ -16,6 +16,7 @@ namespace Bough.App.ViewModels
 {
     public class StashViewModel : ViewModelBase
     {
+        private static readonly string[] _conflictErrorCodes = new string[] { "StashApplyConflict", "StashApplyResolveConflictsFirst" };
         private LocalizedText _statusTextLocalization;
         private LocalizedText _errorTextLocalization;
         private IReadOnlyList<LocalizedText> _mutationErrors = Array.Empty<LocalizedText>();
@@ -40,6 +41,7 @@ namespace Bough.App.ViewModels
         private readonly ObservableCollection<GitStashEntry> _stashes;
         private readonly ObservableCollection<string> _previewFiles;
         private readonly ObservableCollection<string> _stashTargets;
+        private readonly List<string> _submoduleChanges;
         private GitRepository _repository;
         private GitWorktreeStatus _workingStatus;
         private GitStashEntry _selectedStash;
@@ -49,6 +51,7 @@ namespace Bough.App.ViewModels
         private string _errorText;
         private string _statusText;
         private string _firstConflictPath;
+        private int _excludedUntrackedCount;
         private bool _includeUntracked;
         private bool _isBusy;
         private bool _isMutating;
@@ -92,6 +95,7 @@ namespace Bough.App.ViewModels
             _stashes = [];
             _previewFiles = [];
             _stashTargets = [];
+            _submoduleChanges = [];
             Stashes = new ReadOnlyObservableCollection<GitStashEntry>(_stashes);
             PreviewFiles = new ReadOnlyObservableCollection<string>(_previewFiles);
             StashTargets = new ReadOnlyObservableCollection<string>(_stashTargets);
@@ -164,9 +168,33 @@ namespace Bough.App.ViewModels
         {
             get
             {
+                if (_stashTargets.Count == 0)
+                {
+                    return _stringHelper.GetString("StashNothingToSave");
+                }
                 return _stringHelper.Format("StashTargetSummary", _stashTargets.Count);
             }
         }
+
+        // The changes that stay in the working tree after saving.
+        public string RemainingChangesText
+        {
+            get
+            {
+                List<string> lines = [];
+                if (_submoduleChanges.Count > 0)
+                {
+                    lines.Add(_stringHelper.Format("StashSubmodulesStay", string.Join(", ", _submoduleChanges)));
+                }
+                if (_excludedUntrackedCount > 0)
+                {
+                    lines.Add(_stringHelper.Format("StashUntrackedNotIncluded", _excludedUntrackedCount));
+                }
+                return string.Join(Environment.NewLine, lines);
+            }
+        }
+
+        public bool HasRemainingChanges { get { return RemainingChangesText.Length > 0; } }
 
         public bool HasStashes { get { return _stashes.Count > 0; } }
 
@@ -176,6 +204,8 @@ namespace Bough.App.ViewModels
         public bool HasError { get { return ErrorText.Length > 0; } }
 
         internal void DismissError() { ErrorText = string.Empty; }
+
+        internal LocalizedText LastResult { get { return _statusTextLocalization; } }
 
         internal void AddWorkMessages(List<WorkMessage> messages)
         {
@@ -428,8 +458,23 @@ namespace Bough.App.ViewModels
             _workingStatus = status;
             _firstConflictPath = status.Files.FirstOrDefault(file => file.IsConflict)?.Path;
             OnPropertyChanged(nameof(HasConflicts));
+            ClearResolvedConflictError();
             UpdateTargets();
             NotifyCommandStates();
+        }
+
+        // The request to resolve the conflicts ends with the last conflict.
+        private void ClearResolvedConflictError()
+        {
+            if (HasConflicts == true)
+            {
+                return;
+            }
+            if (_mutationErrors.Any(error => _conflictErrorCodes.Contains(error.ErrorCode)) == false)
+            {
+                return;
+            }
+            ErrorText = string.Empty;
         }
 
         public void BindRepository(GitRepository repository)
@@ -561,6 +606,8 @@ namespace Bough.App.ViewModels
         private void UpdateTargets()
         {
             _stashTargets.Clear();
+            _submoduleChanges.Clear();
+            _excludedUntrackedCount = 0;
             if (_workingStatus != null)
             {
                 foreach (GitWorktreeFile file in _workingStatus.Files)
@@ -570,8 +617,15 @@ namespace Bough.App.ViewModels
                         continue;
                     }
 
+                    if (file.IsSubmodule == true)
+                    {
+                        _submoduleChanges.Add(file.DisplayPath);
+                        continue;
+                    }
+
                     if (file.IsUntracked == true && IncludeUntracked == false)
                     {
+                        _excludedUntrackedCount++;
                         continue;
                     }
 
@@ -580,6 +634,8 @@ namespace Bough.App.ViewModels
             }
 
             OnPropertyChanged(nameof(TargetSummaryText));
+            OnPropertyChanged(nameof(RemainingChangesText));
+            OnPropertyChanged(nameof(HasRemainingChanges));
             OnPropertyChanged(nameof(CanSaveStash));
         }
 

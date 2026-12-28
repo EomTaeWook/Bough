@@ -7504,5 +7504,47 @@
     "Name": "MainDismissError",
     "Kor": "오류 메시지 닫기",
     "Eng": "Close error message"
+  },
+  {
+    "Id": 3352,
+    "Name": "StashApplyConflict",
+    "Kor": "{0}을 적용하다가 충돌이 났습니다. 충돌을 해결하세요. Stash 항목은 지우지 않고 남겨 두었습니다. 충돌 파일: {1}",
+    "Eng": "Applying {0} caused conflicts. Resolve them to finish. The stash entry was kept. Files in conflict: {1}"
+  },
+  {
+    "Id": 3353,
+    "Name": "StashApplyOverlapsChanges",
+    "Kor": "지금 변경 중인 파일과 겹쳐서 {0}을 적용하지 않았습니다. 그 파일을 커밋하거나 보관한 뒤 다시 시도하세요. 겹치는 파일: {1}",
+    "Eng": "{0} was not applied because it would overwrite files that you are changing. Commit or stash them, then try again. Overlapping files: {1}"
+  },
+  {
+    "Id": 3354,
+    "Name": "StashApplyFileExists",
+    "Kor": "{0}에 든 새 파일과 이름이 같은 파일이 이미 있어서 적용하지 않았습니다. 그 파일을 옮기거나 지운 뒤 다시 시도하세요. 이미 있는 파일: {1}",
+    "Eng": "{0} was not applied because files with the same names as its new files already exist. Move or delete them, then try again. Existing files: {1}"
+  },
+  {
+    "Id": 3355,
+    "Name": "StashApplyResolveConflictsFirst",
+    "Kor": "해결하지 않은 충돌이 있어서 {0}을 적용하지 않았습니다. 충돌을 먼저 해결하세요.",
+    "Eng": "{0} was not applied because there are unresolved conflicts. Resolve them first."
+  },
+  {
+    "Id": 3356,
+    "Name": "StashNothingToSave",
+    "Kor": "보관할 변경이 없습니다.",
+    "Eng": "There is nothing to stash."
+  },
+  {
+    "Id": 3357,
+    "Name": "StashSubmodulesStay",
+    "Kor": "Git은 서브모듈 변경을 보관하지 않습니다. 다음 서브모듈은 그대로 남습니다: {0}",
+    "Eng": "Git does not stash submodule changes. These submodules stay as they are: {0}"
+  },
+  {
+    "Id": 3358,
+    "Name": "StashUntrackedNotIncluded",
+    "Kor": "미추적 파일 {0}개는 보관하지 않습니다. 함께 보관하려면 '미추적 파일 포함'을 선택하세요.",
+    "Eng": "{0} untracked files will not be stashed. Select 'Include untracked files' to stash them too."
   }
 ]

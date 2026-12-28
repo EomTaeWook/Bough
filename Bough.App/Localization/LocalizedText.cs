@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Bough.Core.Git;
 
 namespace Bough.App.Localization
 {
@@ -63,6 +64,19 @@ namespace Bough.App.Localization
                     return false;
                 }
                 return parts.OfType<LocalizedText>().Any(text => text.HasError == true);
+            }
+        }
+
+        // The code of the Git error that this text reports, or null.
+        public string ErrorCode
+        {
+            get
+            {
+                if (_error is GitException gitException)
+                {
+                    return gitException.ErrorCode;
+                }
+                return null;
             }
         }
 

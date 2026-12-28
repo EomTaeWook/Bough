@@ -4,12 +4,13 @@ namespace Bough.Core.Git.Models
 {
     public class GitWorktreeFile
     {
-        public GitWorktreeFile(string path, string originalPath, char indexStatus, char worktreeStatus)
+        public GitWorktreeFile(string path, string originalPath, char indexStatus, char worktreeStatus, bool isSubmodule = false)
         {
             Path = path;
             OriginalPath = originalPath;
             IndexStatus = indexStatus;
             WorktreeStatus = worktreeStatus;
+            IsSubmodule = isSubmodule;
         }
 
         public string Path { get; }
@@ -19,6 +20,8 @@ namespace Bough.Core.Git.Models
         public char IndexStatus { get; }
 
         public char WorktreeStatus { get; }
+
+        public bool IsSubmodule { get; }
 
         public bool IsConflict
         {

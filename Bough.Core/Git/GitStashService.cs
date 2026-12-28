@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -12,6 +13,7 @@ namespace Bough.Core.Git
 {
     public class GitStashService
     {
+        private const int _maximumNamedFiles = 5;
         private static readonly string[] _listArguments = new string[] { "stash", "list", "--format=%gd%x00%H%x00%gs%x00%aI" };
         private readonly GitCommandRunner _runner;
         private readonly GitWorkingTreeService _workingTreeService;
@@ -86,15 +88,21 @@ namespace Bough.Core.Git
         public async Task<GitStashPreview> GetPreviewAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
         {
             await VerifySelectedAsync(repository, entry, cancellationToken);
-            GitCommandResult filesResult = await _runner.RunAsync(repository.RootPath, new string[] { "stash", "show", "--include-untracked", "--name-only", "-z", entry.CommitHash }, false, cancellationToken);
-            GitCommandResult diffResult = await _runner.RunAsync(repository.RootPath, new string[] { "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash }, false, cancellationToken);
-            string[] parts = filesResult.Output.Split('\0');
+            string[] files = await ReadFilesAsync(repository, entry, "--include-untracked", cancellationToken);
+            GitCommandResult diffResult = await _runner.RunAsync(repository.RootPath, new string[] { "-c", "core.quotepath=false", "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash }, false, cancellationToken);
+            return new GitStashPreview(files, diffResult.Output);
+        }
+
+        private async Task<string[]> ReadFilesAsync(GitRepository repository, GitStashEntry entry, string option, CancellationToken cancellationToken)
+        {
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "stash", "show", option, "--name-only", "-z", entry.CommitHash }, false, cancellationToken);
+            string[] parts = result.Output.Split('\0');
             if (parts[parts.Length - 1].Length != 0)
             {
                 throw new GitException("StashFileListInvalid", null, entry.Name);
             }
 
-            return new GitStashPreview(parts.Where(path => path.Length > 0), diffResult.Output);
+            return parts.Where(path => path.Length > 0).ToArray();
         }
 
         public async Task<GitStashEntry> SaveAsync(GitRepository repository, string message, bool includeUntracked, CancellationToken cancellationToken = default)
@@ -111,7 +119,8 @@ namespace Bough.Core.Git
                 throw new GitException("StashResolveConflictsFirst", null, Array.Empty<object>());
             }
 
-            bool hasTrackedChanges = status.Files.Any(file => file.IsUntracked == false);
+            // Git leaves submodules out of a stash, and a push with nothing else makes no entry but still succeeds.
+            bool hasTrackedChanges = status.Files.Any(file => file.IsUntracked == false && file.IsSubmodule == false);
             bool hasUntrackedChanges = status.Files.Any(file => file.IsUntracked);
             if (hasTrackedChanges == false && (includeUntracked == false || hasUntrackedChanges == false))
             {
@@ -144,47 +153,117 @@ namespace Bough.Core.Git
             try
             {
                 after = await GetStashesAsync(repository, cancellationToken);
-                if (after.Count == 0)
-                {
-                    throw new GitException("StashCreationMissing", null, Array.Empty<object>());
-                }
-                if (before.Count > 0 && after[0].CommitHash == before[0].CommitHash)
-                {
-                    throw new GitException("StashCreationMissing", null, Array.Empty<object>());
-                }
-
-                return new GitStashSaveResult(after[0], after);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
                 return new GitStashSaveResult(null, after, exception);
             }
+
+            bool created = after.Count > 0;
+            if (before.Count > 0 && after.Count > 0)
+            {
+                created = after[0].CommitHash != before[0].CommitHash;
+            }
+            if (created == false)
+            {
+                throw GitStashMutationException.FromError(new GitException("StashCreationMissing", null, Array.Empty<object>()), true, true);
+            }
+
+            return new GitStashSaveResult(after[0], after);
         }
 
-        public async Task ApplyAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        public Task ApplyAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
         {
+            return RestoreAsync(repository, entry, "apply", false, cancellationToken);
+        }
+
+        public Task PopAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        {
+            return RestoreAsync(repository, entry, "pop", true, cancellationToken);
+        }
+
+        private async Task RestoreAsync(GitRepository repository, GitStashEntry entry, string command, bool stashesMayHaveChanged, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            Task<GitWorktreeStatus> statusRead = _workingTreeService.GetStatusAsync(repository, cancellationToken);
+            Task<string[]> newFilesRead = ReadFilesAsync(repository, entry, "--only-untracked", cancellationToken);
+            await Task.WhenAll(statusRead, newFilesRead);
+            GitWorktreeStatus before = await statusRead;
+            string[] newFiles = await newFilesRead;
+            if (before.Files.Any(file => file.IsConflict) == true)
+            {
+                throw new GitException("StashApplyResolveConflictsFirst", null, entry.Name);
+            }
+
+            // Git restores the other changes first and only then stops at a new file that already exists.
+            string[] existingFiles = newFiles.Where(path => File.Exists(Path.Combine(repository.RootPath, path))).ToArray();
+            if (existingFiles.Length > 0)
+            {
+                throw new GitException("StashApplyFileExists", null, entry.Name, FormatFiles(existingFiles));
+            }
+
             await VerifySelectedAsync(repository, entry, cancellationToken);
             try
             {
-                await _runner.RunAsync(repository.RootPath, new string[] { "stash", "apply", entry.Name }, false, cancellationToken);
+                await _runner.RunAsync(repository.RootPath, new string[] { "stash", command, entry.Name }, false, cancellationToken);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                throw GitStashMutationException.FromError(exception, true, false);
+                Exception reason = await FindRestoreFailureAsync(repository, entry, before, exception);
+                throw GitStashMutationException.FromError(reason, true, stashesMayHaveChanged);
             }
         }
 
-        public async Task PopAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        // Git tells a conflict only in its normal output, so the state of the files explains why the command failed.
+        private async Task<Exception> FindRestoreFailureAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, Exception exception)
         {
-            await VerifySelectedAsync(repository, entry, cancellationToken);
+            if (exception is not GitException)
+            {
+                return exception;
+            }
+
             try
             {
-                await _runner.RunAsync(repository.RootPath, new string[] { "stash", "pop", entry.Name }, false, cancellationToken);
+                GitWorktreeStatus after = await _workingTreeService.GetStatusAsync(repository, CancellationToken.None);
+                string[] conflicts = after.Files.Where(file => file.IsConflict).Select(file => file.Path).ToArray();
+                if (conflicts.Length > 0)
+                {
+                    return new GitException("StashApplyConflict", exception, entry.Name, FormatFiles(conflicts));
+                }
+
+                HashSet<string> changedFiles = new(StringComparer.Ordinal);
+                foreach (GitWorktreeFile file in before.Files.Where(file => file.IsSubmodule == false))
+                {
+                    changedFiles.Add(file.Path);
+                    if (string.IsNullOrEmpty(file.OriginalPath) == false)
+                    {
+                        changedFiles.Add(file.OriginalPath);
+                    }
+                }
+                string[] stashedFiles = await ReadFilesAsync(repository, entry, "--no-renames", CancellationToken.None);
+                string[] overlaps = stashedFiles.Where(changedFiles.Contains).ToArray();
+                if (overlaps.Length > 0)
+                {
+                    return new GitException("StashApplyOverlapsChanges", exception, entry.Name, FormatFiles(overlaps));
+                }
             }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
+            catch (Exception readException) when (readException is not OutOfMemoryException)
             {
-                throw GitStashMutationException.FromError(exception, true, true);
+                return exception;
             }
+
+            return exception;
+        }
+
+        private static string FormatFiles(IReadOnlyList<string> files)
+        {
+            string names = string.Join(", ", files.Take(_maximumNamedFiles));
+            if (files.Count > _maximumNamedFiles)
+            {
+                return $"{names}, … +{files.Count - _maximumNamedFiles}";
+            }
+
+            return names;
         }
 
         public async Task DropAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)

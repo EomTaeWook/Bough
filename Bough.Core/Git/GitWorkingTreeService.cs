@@ -114,13 +114,33 @@ namespace Bough.Core.Git
                     originalPath = entries[index];
                 }
 
-                files.Add(new GitWorktreeFile(path, originalPath, indexStatus, worktreeStatus));
+                bool isSubmodule = IsSubmodule(repository, path, indexStatus, worktreeStatus);
+                files.Add(new GitWorktreeFile(path, originalPath, indexStatus, worktreeStatus, isSubmodule));
             }
 
             string mergeCommitMessage = await ReadMergeCommitMessageAsync(repository, cancellationToken);
             GitWorktreeFile[] stagedFiles = files.Where(file => file.IsStaged).ToArray();
             Dictionary<string, string> indexEntries = await GetDiscardIndexEntriesAsync(repository, stagedFiles, cancellationToken);
             return new GitWorktreeStatus(files, mergeCommitMessage, headCommitHash, indexEntries);
+        }
+
+        // Git tracks files, so a tracked change that is a folder on the disk is a submodule.
+        private static bool IsSubmodule(GitRepository repository, string path, char indexStatus, char worktreeStatus)
+        {
+            if (indexStatus == '?')
+            {
+                return false;
+            }
+            if (indexStatus == 'D' || worktreeStatus == 'D')
+            {
+                return false;
+            }
+            DirectoryInfo folder = new(Path.Combine(repository.RootPath, path));
+            if (folder.Exists == false)
+            {
+                return false;
+            }
+            return folder.Attributes.HasFlag(FileAttributes.ReparsePoint) == false;
         }
 
         private async Task<string> ReadCommitHeadAsync(GitRepository repository, CancellationToken cancellationToken)
