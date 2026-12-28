@@ -296,6 +296,11 @@ namespace Bough.Core.Git
                 readError = exception;
             }
             GitRevertState state = null;
+            if (command.ExitCode == 0)
+            {
+                // Git succeeds only when the revert is over, so a failed read below must not leave it shown as pending.
+                state = new GitRevertState(repository.RootPath, repository.CurrentBranch, null, null, null, Array.Empty<string>());
+            }
             try
             {
                 state = await GetRevertStateAsync(repository, cancellationToken);
