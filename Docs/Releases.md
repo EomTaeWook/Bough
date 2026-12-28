@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.26 정식 릴리스 게시 완료
+
+- 게시일 2026-12-28 (KST)
+- 태그 및 배포 소스 `d79083108d7cf155c43ccd408be08decb2a897b0`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.26)
+- [Bough-v1.0.26-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.26/Bough-v1.0.26-win-x64.exe) · 104422453바이트 · GitHub digest `sha256:cdda4df228fb40fdb08910f485a35a46008a41ef45bada9b1661defa9cb37bc0`
+- [Bough-v1.0.26-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.26/Bough-v1.0.26-osx-arm64.app.zip) · 44755316바이트 · GitHub digest `sha256:fdc00120c3dce940daac9a28117627f57fd7bc83043081619ff724d3d391afb3`
+- [Bough-v1.0.26-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.26/Bough-v1.0.26-osx-x64.app.zip) · 46769815바이트 · GitHub digest `sha256:046a41e68c451af226ea7198dcb6df156474f7da07221ec15f208529c80b10a9`
+
+참조 트리의 태그와 태그 Push 후보를 최신 버전이 위에 오도록 내림차순으로 표시한다. 숫자는 값으로 비교하고 하이픈이 붙은 버전은 정식 버전 아래에 둔다. 같은 커밋이 여러 번 등록된 Stash에서 하나를 Drop·Pop하거나 외부에서 지워도 남은 항목을 대신 선택하지 않는다. Stash 목록의 순번 계산이 항목마다 전체 목록을 다시 훑지 않게 했다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.25의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.25 정식 릴리스 게시 완료
 
 - 게시일 2026-12-28 (KST)
