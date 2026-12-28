@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.25 정식 릴리스 게시 완료
+
+- 게시일 2026-12-28 (KST)
+- 태그 및 배포 소스 `6b28569a8d323a0103ef2da1b8db52ee25f34de6`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.25)
+- [Bough-v1.0.25-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.25/Bough-v1.0.25-win-x64.exe) · 104418357바이트 · GitHub digest `sha256:31ee2180e0397b9662aa85bc5f149afe1e232d4a4f7acc4b6c26be07d9fe82e3`
+- [Bough-v1.0.25-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.25/Bough-v1.0.25-osx-arm64.app.zip) · 44753236바이트 · GitHub digest `sha256:a28c31aa380206e9523352b401be8b53e3efd9b5506c644465de5189e70aa121`
+- [Bough-v1.0.25-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.25/Bough-v1.0.25-osx-x64.app.zip) · 46767246바이트 · GitHub digest `sha256:f5e9819d5aacb218690e9d5f6d136283d67df584a8ad5755cae31a4354023e1a`
+
+v1.0.24 이후의 수정을 모았다. 참조 트리에서 누른 Stash를 목록을 읽기 전에 바로 선택해, 누른 직후의 Apply가 이전에 선택한 Stash에 적용되지 않는다. 같은 커밋이 여러 번 등록된 Stash도 누른 항목을 구분하고, 새로 고침이나 Stash 작업으로 중단된 미리보기는 다시 읽는다. 설정에서 지우거나 고친 GitHub 계정 이름과 충돌 스테이징·일괄 적용의 실패 이유를 새로 고침 뒤에도 유지한다. 하단의 작업 결과와 오류는 언어를 바꾸면 새 언어로 표시한다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 v1.0.24의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. GitHub 계정 목록은 실제 계정 대신 시험용 명령으로 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.24 정식 릴리스 게시 완료
 
 - 게시일 2026-12-28 (KST)
