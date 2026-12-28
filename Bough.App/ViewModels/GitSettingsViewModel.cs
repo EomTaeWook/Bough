@@ -54,7 +54,10 @@ namespace Bough.App.ViewModels
         private bool _remoteOperationBusy;
         private bool _accountLoginRunning;
         private int _pendingAccountSelections;
+        private int _pendingSaves;
         private CancellationTokenSource _accountCancellation;
+        private GitSettingsSnapshot _loadedSettings;
+        private GitSettingsDisplayResult _readFailure;
         private bool _isBusy;
         private bool _isSavingAutoFetchSettings;
         private int _requestVersion;
@@ -610,8 +613,55 @@ namespace Bough.App.ViewModels
             }
         }
 
+        // These actions read the settings again when they end, so another read must not take over their result.
+        private bool HasRunningAction
+        {
+            get
+            {
+                if (_accountLoginRunning == true)
+                {
+                    return true;
+                }
+                if (_pendingAccountSelections > 0)
+                {
+                    return true;
+                }
+                return _pendingSaves > 0;
+            }
+        }
+
+        // A refresh reads the saved values again and keeps the text being typed and the last result.
+        public async Task RefreshRepositoryAsync(GitRepository repository)
+        {
+            if (IsCurrentRepository(repository) == false)
+            {
+                await SetRepositoryAsync(repository);
+                return;
+            }
+            _repository = repository;
+            OnPropertyChanged(nameof(CurrentRepository));
+            if (HasRunningAction == true)
+            {
+                return;
+            }
+            await RefreshCoreAsync(false, keepInput: true);
+        }
+
         public async Task SetRepositoryAsync(GitRepository repository)
         {
+            if (HasRunningAction == true)
+            {
+                if (repository != null)
+                {
+                    if (IsCurrentRepository(repository) == true)
+                    {
+                        // Opening this screen again must not cancel a sign-in that waits for the browser.
+                        _repository = repository;
+                        OnPropertyChanged(nameof(CurrentRepository));
+                        return;
+                    }
+                }
+            }
             _requestVersion++;
             _accountCancellation?.Cancel();
             _repository = repository;
@@ -646,27 +696,35 @@ namespace Bough.App.ViewModels
             UpdateAccountAvailability();
         }
 
-        public Task RemovePushUrlAsync(GitRepository repository, GitHubRemoteAccountItem item)
+        public async Task RemovePushUrlAsync(GitRepository repository, GitHubRemoteAccountItem item)
         {
-            if (ReferenceEquals(repository, _repository) == false)
+            if (IsCurrentRepository(repository) == false)
             {
-                return Task.CompletedTask;
+                return;
             }
             if (_gitHubRemotes.Contains(item) == false)
             {
                 ShowDisplayResult(GitSettingsDisplayTarget.Status, "GitRemotePushUrlRemovalChanged");
-                return Task.CompletedTask;
+                return;
             }
             if (item.CanRemovePushUrl == false)
             {
-                return Task.CompletedTask;
+                return;
             }
-            return _remoteSettingsPresenter.RemovePushUrlAsync(this, repository, item.RemoteName, item.PushUrlSettings, item.RemovePushUrlText);
+            _pendingSaves++;
+            try
+            {
+                await _remoteSettingsPresenter.RemovePushUrlAsync(this, repository, item.RemoteName, item.PushUrlSettings, item.RemovePushUrlText);
+            }
+            finally
+            {
+                _pendingSaves--;
+            }
         }
 
         internal void ShowPushUrlRemovalError(GitRepository repository, Exception exception)
         {
-            if (ReferenceEquals(repository, _repository) == false)
+            if (IsCurrentRepository(repository) == false)
             {
                 return;
             }
@@ -683,7 +741,7 @@ namespace Bough.App.ViewModels
 
         internal async Task RefreshAfterPushUrlRemovalAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken)
         {
-            if (ReferenceEquals(repository, _repository) == false)
+            if (IsCurrentRepository(repository) == false)
             {
                 return;
             }
@@ -703,7 +761,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (ReferenceEquals(repository, _repository) == false)
+            if (IsCurrentRepository(repository) == false)
             {
                 return;
             }
@@ -868,7 +926,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -877,7 +935,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -889,14 +947,14 @@ namespace Bough.App.ViewModels
             }
             catch (OperationCanceledException)
             {
-                if (request == _requestVersion && _repository == repository)
+                if (request == _requestVersion && IsCurrentRepository(repository) == true)
                 {
                     ShowAccountResult(item, "GitHubAccountActionCanceled");
                 }
             }
             catch (Exception exception)
             {
-                if (request == _requestVersion && _repository == repository)
+                if (request == _requestVersion && IsCurrentRepository(repository) == true)
                 {
                     ShowAccountError(item, exception);
                 }
@@ -916,7 +974,7 @@ namespace Bough.App.ViewModels
             }
         }
 
-        private async Task<bool> RefreshCoreAsync(bool reportSuccess, string savedCode = null)
+        private async Task<bool> RefreshCoreAsync(bool reportSuccess, string savedCode = null, bool keepInput = false)
         {
             GitRepository repository = _repository;
             if (repository == null)
@@ -942,28 +1000,43 @@ namespace Bough.App.ViewModels
                     return false;
                 }
 
-                if (ReferenceEquals(repository, _repository) == false)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return false;
                 }
                 if (savedCode == null)
                 {
+                    GitSettingsSnapshot loaded = null;
+                    if (keepInput == true)
+                    {
+                        loaded = _loadedSettings;
+                    }
                     if (localNameEditVersion == _localNameEditVersion)
                     {
-                        LocalName = snapshot.LocalName;
+                        LocalName = GetRefreshedInput(LocalName, loaded?.LocalName, snapshot.LocalName);
                     }
                     if (localEmailEditVersion == _localEmailEditVersion)
                     {
-                        LocalEmail = snapshot.LocalEmail;
+                        LocalEmail = GetRefreshedInput(LocalEmail, loaded?.LocalEmail, snapshot.LocalEmail);
                     }
                     if (globalNameEditVersion == _globalNameEditVersion)
                     {
-                        GlobalName = snapshot.GlobalName;
+                        GlobalName = GetRefreshedInput(GlobalName, loaded?.GlobalName, snapshot.GlobalName);
                     }
                     if (globalEmailEditVersion == _globalEmailEditVersion)
                     {
-                        GlobalEmail = snapshot.GlobalEmail;
+                        GlobalEmail = GetRefreshedInput(GlobalEmail, loaded?.GlobalEmail, snapshot.GlobalEmail);
                     }
+                }
+                _loadedSettings = snapshot;
+                if (_readFailure != null)
+                {
+                    if (ReferenceEquals(_statusResult, _readFailure) == true)
+                    {
+                        DisplayResult = null;
+                        StatusMessage = string.Empty;
+                    }
+                    _readFailure = null;
                 }
                 _remotes.Clear();
                 foreach (GitRemote remote in snapshot.Remotes)
@@ -975,7 +1048,7 @@ namespace Bough.App.ViewModels
                     ShowDisplayResult(GitSettingsDisplayTarget.Status, "GitSettingsRefreshed");
                 }
                 IsBusy = false;
-                accountRefresh = RefreshAccountsInBackgroundAsync(repository, request, cancellation);
+                accountRefresh = RefreshAccountsInBackgroundAsync(repository, request, cancellation, keepInput);
                 return true;
             }
             catch (Exception exception)
@@ -984,13 +1057,14 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                if (ReferenceEquals(repository, _repository) == false)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return false;
                 }
                 if (savedCode == null)
                 {
                     ShowDisplayError(GitSettingsDisplayTarget.Status, exception);
+                    _readFailure = DisplayResult;
                 }
                 else
                 {
@@ -1015,12 +1089,26 @@ namespace Bough.App.ViewModels
             }
         }
 
+        // Text that differs from the value read before was typed here and is not saved yet.
+        private static string GetRefreshedInput(string input, string loaded, string saved)
+        {
+            if (loaded == null)
+            {
+                return saved;
+            }
+            if (input == loaded)
+            {
+                return saved;
+            }
+            return input;
+        }
+
         private async Task RefreshAccountsInBackgroundAsync(GitRepository repository, int request,
-            CancellationTokenSource cancellation)
+            CancellationTokenSource cancellation, bool keepInput)
         {
             try
             {
-                await RefreshAccountsAsync(repository, request, string.Empty, string.Empty, cancellation.Token);
+                await RefreshAccountsAsync(repository, request, string.Empty, string.Empty, cancellation.Token, keepInput: keepInput);
             }
             catch (Exception exception)
             {
@@ -1028,7 +1116,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -1044,14 +1132,17 @@ namespace Bough.App.ViewModels
             }
         }
 
-        private async Task RefreshAccountsAsync(GitRepository repository, int request, string preserveRemote, string preserveCandidate, CancellationToken cancellationToken, bool propagateReadError = false)
+        private async Task RefreshAccountsAsync(GitRepository repository, int request, string preserveRemote, string preserveCandidate, CancellationToken cancellationToken, bool propagateReadError = false, bool keepInput = false)
         {
-            _gitHubRemotes.Clear();
-            foreach (GitRemote remote in _remotes.Values)
+            if (keepInput == false)
             {
-                _gitHubRemotes.Add(new GitHubRemoteAccountItem(remote));
+                _gitHubRemotes.Clear();
+                foreach (GitRemote remote in _remotes.Values)
+                {
+                    _gitHubRemotes.Add(new GitHubRemoteAccountItem(remote));
+                }
+                ShowDisplayResult(GitSettingsDisplayTarget.AccountSummary, "GitHubAccountsLoading");
             }
-            ShowDisplayResult(GitSettingsDisplayTarget.AccountSummary, "GitHubAccountsLoading");
             try
             {
                 GitHubAccountSnapshot snapshot = await _gitHubAccountService.GetSnapshotAsync(repository, cancellationToken);
@@ -1059,7 +1150,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -1080,6 +1171,21 @@ namespace Bough.App.ViewModels
                         urlCounts.Add(remote.FetchUrl, 1);
                     }
                 }
+                Dictionary<string, string> typedNames = new(StringComparer.Ordinal);
+                if (keepInput == true)
+                {
+                    foreach (GitHubRemoteAccountItem item in _gitHubRemotes)
+                    {
+                        if (string.IsNullOrWhiteSpace(item.CandidateName) == true)
+                        {
+                            continue;
+                        }
+                        if (item.CandidateName != item.SelectedUserName)
+                        {
+                            typedNames[item.RemoteName] = item.CandidateName;
+                        }
+                    }
+                }
                 _gitHubRemotes.Clear();
                 HashSet<string> accountRemoteNames = new(StringComparer.Ordinal);
                 foreach (GitHubRemoteAccount remote in snapshot.Remotes)
@@ -1090,6 +1196,10 @@ namespace Bough.App.ViewModels
                     if (remote.RemoteName == preserveRemote && preserveCandidate.Length > 0)
                     {
                         item.CandidateName = preserveCandidate;
+                    }
+                    if (typedNames.TryGetValue(remote.RemoteName, out string typedName) == true)
+                    {
+                        item.CandidateName = typedName;
                     }
                     _gitHubRemotes.Add(item);
                     accountRemoteNames.Add(remote.RemoteName);
@@ -1116,7 +1226,16 @@ namespace Bough.App.ViewModels
                 }
                 else
                 {
+                    GitSettingsDisplayResult accountResult = null;
+                    if (keepInput == true)
+                    {
+                        accountResult = GetAccountResult();
+                    }
                     ShowDisplayResult(GitSettingsDisplayTarget.AccountSummary, "GitHubAccountScopeHint");
+                    if (accountResult != null)
+                    {
+                        DisplayResult = accountResult;
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -1125,7 +1244,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -1141,7 +1260,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -1151,6 +1270,21 @@ namespace Bough.App.ViewModels
                 }
                 ShowDisplayError(GitSettingsDisplayTarget.AccountSummary, exception);
             }
+        }
+
+        // The result of the last account action moves to the item that was read again.
+        private GitSettingsDisplayResult GetAccountResult()
+        {
+            if (_displayResult?.Target != GitSettingsDisplayTarget.Account)
+            {
+                return null;
+            }
+            GitHubRemoteAccountItem item = FindAccountRemote(_displayResult.Account.RemoteName);
+            if (item == null)
+            {
+                return null;
+            }
+            return new GitSettingsDisplayResult(GitSettingsDisplayTarget.Account, _displayResult.Code, _displayResult.Arguments, _displayResult.Error, item);
         }
 
         private GitHubRemoteAccountItem FindAccountRemote(string remoteName)
@@ -1247,6 +1381,7 @@ namespace Bough.App.ViewModels
             {
                 queueRoot = _globalConfigQueueRoot;
             }
+            _pendingSaves++;
             try
             {
                 await _operationQueue.EnqueueAsync(queueRoot, successMessage, async token =>
@@ -1262,10 +1397,9 @@ namespace Bough.App.ViewModels
                         {
                             return;
                         }
-                        GitRepository binding = _repository;
                         int refreshVersion = _requestVersion + 1;
                         bool refreshed = await RefreshCoreAsync(false, savedCode);
-                        if (ReferenceEquals(binding, _repository) == false)
+                        if (IsCurrentRepository(repository) == false)
                         {
                             return;
                         }
@@ -1294,10 +1428,15 @@ namespace Bough.App.ViewModels
                     ShowDisplayError(GitSettingsDisplayTarget.Status, exception);
                 }
             }
+            finally
+            {
+                _pendingSaves--;
+            }
         }
 
         private void ClearRepositoryValues()
         {
+            _loadedSettings = null;
             LocalName = string.Empty;
             LocalEmail = string.Empty;
             GlobalName = string.Empty;

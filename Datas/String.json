@@ -7056,12 +7056,6 @@
     "Eng": "Another request replaced this tag candidate lookup. Reload the candidates."
   },
   {
-    "Id": 3276,
-    "Name": "TagPushCandidatesRefreshFailed",
-    "Kor": "{0}\n태그 후보를 다시 조회해야 합니다: {1}",
-    "Eng": "{0}\nThe tag candidates need to be refreshed: {1}"
-  },
-  {
     "Id": 3277,
     "Name": "MainStatusDetailsTitle",
     "Kor": "작업 상태 자세히",

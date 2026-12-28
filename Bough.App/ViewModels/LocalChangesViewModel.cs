@@ -801,7 +801,6 @@ namespace Bough.App.ViewModels
             _repository = repository;
             Stashes.BindRepository(repository);
             _previewPresenter.Invalidate();
-            _workingStatus = null;
             OnPropertyChanged(nameof(HasRepository));
             if (_queuedMutationErrors.TryGetValue(repository.RootPath, out LocalizedText queuedError) == true)
             {
@@ -1031,6 +1030,8 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
+                // The shown list stays usable while it is read again. Only a failed read makes its state unknown.
+                _workingStatus = null;
                 SetLocalizedErrorText(new LocalizedText(exception));
                 if (propagateReadError == true)
                 {
@@ -1818,7 +1819,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }
@@ -1836,7 +1837,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                if (_repository != repository)
+                if (IsCurrentRepository(repository) == false)
                 {
                     return;
                 }

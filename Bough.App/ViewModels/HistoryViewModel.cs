@@ -589,7 +589,6 @@ namespace Bough.App.ViewModels
         {
             int repositoryVersion = _actionRepositoryVersion;
             int request = ++_actionRequest;
-            Task expectedListLoad = null;
             try
             {
                 GitRepository repository = RequireRepository(repositoryRoot);
@@ -609,7 +608,7 @@ namespace Bough.App.ViewModels
                         _repository = completed.Repository;
                         RepositoryChanged?.Invoke(completed.Repository);
                         Task load = LoadAsync(completed.Repository);
-                        expectedListLoad = _listLoadTask;
+                        Task expectedListLoad = _listLoadTask;
                         await load;
                         if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
                         {
@@ -617,6 +616,7 @@ namespace Bough.App.ViewModels
                         }
                         if (ReferenceEquals(expectedListLoad, _listLoadTask) == false)
                         {
+                            // A newer read of the list, such as a refresh, shows its own error.
                             return;
                         }
                         if (_historyLoadError != null)
@@ -627,13 +627,6 @@ namespace Bough.App.ViewModels
                 if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
                 {
                     return;
-                }
-                if (expectedListLoad != null)
-                {
-                    if (ReferenceEquals(expectedListLoad, _listLoadTask) == false)
-                    {
-                        return;
-                    }
                 }
                 LocalizedText notice = null;
                 if (result.Outcome == GitRevertOutcome.Completed)
@@ -908,6 +901,8 @@ namespace Bough.App.ViewModels
                     }
                     if (ReferenceEquals(expectedListLoad, _listLoadTask) == false)
                     {
+                        // A newer read of the list, such as a refresh, shows its own error.
+                        ActionCompleted?.Invoke(successMessage);
                         return true;
                     }
                     if (_historyLoadError != null)
@@ -963,6 +958,7 @@ namespace Bough.App.ViewModels
                 {
                     if (ReferenceEquals(expectedListLoad, _listLoadTask) == false)
                     {
+                        ActionCompleted?.Invoke(successMessage);
                         return mutationSucceeded;
                     }
                 }
@@ -1003,21 +999,21 @@ namespace Bough.App.ViewModels
             return _navigationPresenter.SelectAsync(commitHash);
         }
 
-        public Task<HistoryCommitSelectionResult> SelectCommitAsync(GitRepository repository, string commitHash, GitHistoryScope scope)
+        public Task<HistoryCommitSelectionResult> SelectCommitAsync(GitRepository repository, string commitHash, GitHistoryScope scope, bool reload)
         {
             _navigationPresenter.Invalidate();
-            _actionRepositoryVersion++;
-            bool reset = _repository == null;
-            if (repository == null)
-            {
-                reset = true;
-            }
+            bool repositoryChanged = _repository == null || repository == null;
             if (_repository != null && repository != null)
             {
-                if (_repository.RootPath != repository.RootPath)
-                {
-                    reset = true;
-                }
+                repositoryChanged = _repository.RootPath != repository.RootPath;
+            }
+            if (repositoryChanged)
+            {
+                _actionRepositoryVersion++;
+            }
+            bool reset = repositoryChanged || reload;
+            if (repository != null)
+            {
                 if (_loadedBranchName != repository.CurrentBranch)
                 {
                     reset = true;

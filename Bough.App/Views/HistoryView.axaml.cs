@@ -575,7 +575,6 @@ namespace Bough.App.Views
             }
             string hash = _menuCommitHash;
             string root = _menuRepositoryRoot;
-            GitRepository repository = viewModel.CurrentRepository;
             try
             {
                 GitRevertPreview preview = await viewModel.GetRevertPreviewAsync(root, hash);
@@ -583,7 +582,7 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                if (ReferenceEquals(viewModel.CurrentRepository, repository) == false)
+                if (viewModel.CurrentRepository?.RootPath != root)
                 {
                     return;
                 }
@@ -596,7 +595,7 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                if (ReferenceEquals(viewModel.CurrentRepository, repository) == false)
+                if (viewModel.CurrentRepository?.RootPath != root)
                 {
                     return;
                 }
@@ -608,7 +607,7 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                if (ReferenceEquals(viewModel.CurrentRepository, repository) == false)
+                if (viewModel.CurrentRepository?.RootPath != root)
                 {
                     return;
                 }

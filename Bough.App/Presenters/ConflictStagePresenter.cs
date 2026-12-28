@@ -92,11 +92,7 @@ namespace Bough.App.Presenters
                 result = new ConflictStageResult(repository, path, ConflictStageOutcome.Failed, exception: exception);
             }
 
-            if (IsCurrent(repository, conflict, request) == false)
-            {
-                return result;
-            }
-            if (IsCurrent(repository, conflict, request))
+            if (IsSameRepository(repository))
             {
                 _model.SetStageResult(result);
             }
@@ -438,11 +434,7 @@ namespace Bough.App.Presenters
             {
                 return false;
             }
-            if (ReferenceEquals(_model.CurrentRepository, repository) == false)
-            {
-                return false;
-            }
-            return true;
+            return IsSameRepository(repository);
         }
 
         private static bool HasManualBatchEdits(ConflictBatchFileSnapshot file)
@@ -531,21 +523,25 @@ namespace Bough.App.Presenters
             }
             finally
             {
-                _model.EndStageRequest(IsCurrent(repository, conflict, request));
+                // Only another repository object resets the busy state. A reloaded file list leaves it to this stage.
+                bool releasesView = ownsView && ReferenceEquals(_model.CurrentRepository, repository);
+                _model.EndStageRequest(releasesView);
+            }
+            if (result.Succeeded || result.WorktreeUpdatedWithoutStage)
+            {
+                _model.MarkStageSaved(conflict, resultText, deleteFile);
             }
             if (IsCurrent(repository, conflict, request) == false)
             {
-                return result;
+                return await CompleteReplacedStageAsync(result);
             }
             if (result.WorktreeUpdatedWithoutStage)
             {
-                _model.MarkStageSaved(conflict, resultText, deleteFile);
                 _model.SetStageResult(result);
                 return result;
             }
             if (result.Succeeded)
             {
-                _model.MarkStageSaved(conflict, resultText, deleteFile);
                 try
                 {
                     await _completion.CompleteConflictStageAsync(repository, conflict.RelativePath);
@@ -575,6 +571,49 @@ namespace Bough.App.Presenters
                 _model.SetStageResult(result);
             }
             return result;
+        }
+
+        // A refresh or another selected file replaced the view meanwhile. The list can still show the file as it was before.
+        private async Task<ConflictStageResult> CompleteReplacedStageAsync(ConflictStageResult result)
+        {
+            if (IsSameRepository(result.Repository) == false)
+            {
+                return result;
+            }
+            try
+            {
+                if (result.Succeeded)
+                {
+                    await _completion.CompleteConflictStageAsync(result.Repository, result.Path);
+                    return result;
+                }
+                await _completion.RefreshConflictStateAsync(result.Repository);
+            }
+            catch (Exception exception)
+            {
+                if (result.Succeeded)
+                {
+                    result = new ConflictStageResult(result.Repository, result.Path, ConflictStageOutcome.RefreshFailed, exception: exception);
+                }
+                else
+                {
+                    result = new ConflictStageResult(result.Repository, result.Path, result.Outcome, result.MessageCode, result.Exception, exception);
+                }
+            }
+            if (IsSameRepository(result.Repository))
+            {
+                _model.SetStageResult(result);
+            }
+            return result;
+        }
+
+        private bool IsSameRepository(GitRepository repository)
+        {
+            if (_model.CurrentRepository == null)
+            {
+                return false;
+            }
+            return _model.CurrentRepository.RootPath == repository.RootPath;
         }
 
         private bool IsCurrent(GitRepository repository, GitConflictFile conflict, int request)

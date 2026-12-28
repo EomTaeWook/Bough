@@ -624,7 +624,12 @@ namespace Bough.App.ViewModels
             }
 
             _repository = repository;
-            _stagePresenter.InvalidateBatch();
+            // A refresh binds the same repository again while the remaining files are still being staged.
+            bool keepBatch = rootChanged == false && IsBatchStaging;
+            if (keepBatch == false)
+            {
+                _stagePresenter.InvalidateBatch();
+            }
             if (repository == null)
             {
                 SetQueueStatusText(string.Empty);
@@ -636,7 +641,7 @@ namespace Bough.App.ViewModels
             _requestVersion++;
             _stagePresenter.Invalidate();
             _loadVersion++;
-            IsBusy = false;
+            IsBusy = IsBatchStaging;
             if (rootChanged == false)
             {
                 return;

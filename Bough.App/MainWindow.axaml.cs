@@ -1006,7 +1006,7 @@ namespace Bough.App
             {
                 return;
             }
-            if (_viewModel.IsCurrentRepositoryRequest(repository, repositoryRequestVersion) == false)
+            if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
             {
                 return;
             }
@@ -1034,7 +1034,7 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRepositoryRequest(repository, repositoryRequestVersion) == false)
+                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
                 {
                     return;
                 }
@@ -1055,7 +1055,7 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRepositoryRequest(repository, repositoryRequestVersion) == false)
+                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
                 {
                     return;
                 }
@@ -1079,7 +1079,7 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRepositoryRequest(repository, repositoryRequestVersion) == false)
+                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
                 {
                     return;
                 }

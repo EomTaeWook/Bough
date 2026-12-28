@@ -35,6 +35,8 @@ namespace Bough.App.ViewModels
         private readonly Dictionary<string, string> _autoOpenedConflicts;
         private readonly Dictionary<string, int> _historyReferenceVersions;
         private GitRepository _repository;
+        private GitRepository _refreshingRepository;
+        private object _refreshStatusSource;
         private string _repositoryName;
         private string _repositoryMeta;
         private LocalizedText _applicationUpdateStartupError;
@@ -116,6 +118,7 @@ namespace Bough.App.ViewModels
             LocalChanges.PropertyChanged += OnLocalChangesPropertyChanged;
             LocalChanges.Stashes.PropertyChanged += OnStashPropertyChanged;
             References.ActionCompleted += ReportActionResult;
+            References.ActionFailed += message => StatusMessage = message;
             References.ActionRefreshFailed += ReportActionRefreshFailure;
             References.TagPushReported += ReportTagPushResult;
             References.RepositoryChanged += OnReferenceRepositoryChanged;
@@ -688,6 +691,10 @@ namespace Bough.App.ViewModels
             object source = _mainStatusSource;
             int actionVersion = _actionVersion;
             await areaLoads;
+            if (ReferenceEquals(_refreshingRepository, repository) == true)
+            {
+                _refreshingRepository = null;
+            }
             if (ReferenceEquals(_repository, repository) == false)
             {
                 return;
@@ -741,6 +748,25 @@ namespace Bough.App.ViewModels
                 }
             }
             ReportReadErrors(errors);
+        }
+
+        private bool KeepsStatusMessage(GitRepository repository)
+        {
+            if (_actionResult != null)
+            {
+                return true;
+            }
+            if (ReferenceEquals(_refreshingRepository, repository) == false)
+            {
+                return false;
+            }
+            if (_mainStatusErrors.Length > 0)
+            {
+                // The refresh decides about the shown read errors when all its reads have ended.
+                return true;
+            }
+            // A message that came during the refresh, such as a failed action, is not replaced by the refresh.
+            return ReferenceEquals(_mainStatusSource, _refreshStatusSource) == false;
         }
 
         private void ClearReadErrors()
@@ -1112,7 +1138,7 @@ namespace Bough.App.ViewModels
             loads.Add(ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null, errors));
             if (IsGitSettingsView == true)
             {
-                loads.Add(ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null, errors));
+                loads.Add(ObserveRepositoryAreaAsync(() => GitSettings.RefreshRepositoryAsync(repository), request, null, errors));
             }
             if (loadHistory == true)
             {
@@ -1293,6 +1319,7 @@ namespace Bough.App.ViewModels
 
             GitRepository previousRepository = _repository;
             int request = _repositoryRequestVersion;
+            _refreshStatusSource = _mainStatusSource;
             CancellationTokenSource cancellation = new();
             _repositoryOpenCancellation = cancellation;
             IsBusy = true;
@@ -1326,17 +1353,14 @@ namespace Bough.App.ViewModels
                 }
             }
 
-            if (request != _repositoryRequestVersion)
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
             if (ReferenceEquals(_repository, previousRepository) == false)
             {
-                return;
-            }
-            if (_pathComparer.Equals(previousRepository.RootPath, repository.RootPath) == false)
-            {
-                return;
+                // A command finished meanwhile. Its repository is newer than the one read here.
+                repository = _repository;
             }
 
             _repository = repository;
@@ -1350,6 +1374,7 @@ namespace Bough.App.ViewModels
             }
             List<WorkMessage> previousMessages = GetWorkMessages();
             List<LocalizedText> errors = new();
+            _refreshingRepository = repository;
             Task areaLoads = StartRepositoryAreaLoads(repository, request, loadHistory, errors);
             _ = CompleteRefreshAsync(repository, areaLoads, previousMessages, errors);
         }
@@ -1413,21 +1438,16 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            GitRepository requestRepository = _repository;
             int request = _repositoryRequestVersion;
             try
             {
-                await LocalChanges.LoadWorktreeAsync(requestRepository);
-                if (request != _repositoryRequestVersion)
+                await LocalChanges.LoadWorktreeAsync(_repository);
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
                 {
                     return;
                 }
-                if (ReferenceEquals(_repository, requestRepository) == false)
-                {
-                    return;
-                }
-                await RefreshConflictsFromLocalChangesAsync(requestRepository);
-                if (IsCurrentRepositoryRequest(requestRepository, request) == false)
+                await RefreshConflictsFromLocalChangesAsync(_repository);
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
                 {
                     return;
                 }
@@ -1435,6 +1455,10 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
+                {
+                    return;
+                }
                 StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
             }
         }
@@ -1481,11 +1505,7 @@ namespace Bough.App.ViewModels
 
         internal void ReportRemoteCompletionFailure(Exception exception, GitRepository repository, int request)
         {
-            if (request != _repositoryRequestVersion)
-            {
-                return;
-            }
-            if (ReferenceEquals(_repository, repository) == false)
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
@@ -1593,25 +1613,44 @@ namespace Bough.App.ViewModels
 
         private async void OnTagCommitSelected(string commitHash)
         {
-            GitRepository repository = _repository;
-            if (repository == null)
+            if (_repository == null)
             {
                 return;
             }
+            string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
             int tagRequest = ++_tagCommitSelectionRequestVersion;
-            bool hasDirtyReferences = _historyReferenceVersions.TryGetValue(repository.RootPath, out int referenceVersion);
             IsHistoryView = true;
             IsLocalChangesView = false;
             IsStashView = false;
             IsGitSettingsView = false;
+            GitRepository selected = null;
+            while (ReferenceEquals(_repository, selected) == false)
+            {
+                // A refresh reloads the list and ends the selection, so the clicked tag is selected again.
+                selected = _repository;
+                await SelectTagCommitAsync(selected, commitHash, request, tagRequest);
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
+                {
+                    return;
+                }
+                if (tagRequest != _tagCommitSelectionRequestVersion)
+                {
+                    return;
+                }
+                if (IsHistoryView == false)
+                {
+                    return;
+                }
+            }
+        }
+
+        private async Task SelectTagCommitAsync(GitRepository repository, string commitHash, int request, int tagRequest)
+        {
+            bool hasDirtyReferences = _historyReferenceVersions.TryGetValue(repository.RootPath, out int referenceVersion);
             try
             {
-                if (hasDirtyReferences == true)
-                {
-                    History.Clear();
-                }
-                HistoryCommitSelectionResult result = await History.SelectCommitAsync(repository, commitHash, GitHistoryScope.All);
+                HistoryCommitSelectionResult result = await History.SelectCommitAsync(repository, commitHash, GitHistoryScope.All, hasDirtyReferences);
                 if (IsCurrentTagCommitSelection(repository, request, tagRequest) == false)
                 {
                     return;
@@ -1725,18 +1764,20 @@ namespace Bough.App.ViewModels
             IsLocalChangesView = false;
             IsStashView = true;
             IsGitSettingsView = false;
-            GitRepository requestRepository = _repository;
+            string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
             try
             {
-                await LocalChanges.LoadStashesAsync();
-                if (request != _repositoryRequestVersion)
+                GitRepository loaded = null;
+                while (ReferenceEquals(_repository, loaded) == false)
                 {
-                    return;
-                }
-                if (ReferenceEquals(_repository, requestRepository) == false)
-                {
-                    return;
+                    // A refresh can take over the read, so the list is read again for the clicked entry.
+                    loaded = _repository;
+                    await LocalChanges.LoadStashesAsync();
+                    if (IsCurrentRootRequest(repositoryRoot, request) == false)
+                    {
+                        return;
+                    }
                 }
                 if (IsStashView == false)
                 {
@@ -1759,10 +1800,9 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            GitRepository requestRepository = _repository;
-            GitRepository completionRepository = requestRepository;
+            string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
-            _historyReferenceVersions[requestRepository.RootPath] = ++_historyReferenceChangeVersion;
+            _historyReferenceVersions[repositoryRoot] = ++_historyReferenceChangeVersion;
             string completionMessage;
             if (string.IsNullOrWhiteSpace(commitHash))
             {
@@ -1776,25 +1816,12 @@ namespace Bough.App.ViewModels
             bool pushAfterCommit = _settingsService.PushAfterCommit;
             try
             {
-                if (request != _repositoryRequestVersion)
-                {
-                    return;
-                }
-                if (ReferenceEquals(_repository, requestRepository) == false)
-                {
-                    return;
-                }
-                GitRepository updated = await _repositoryService.OpenAsync(requestRepository.RootPath);
-                if (request != _repositoryRequestVersion)
-                {
-                    return;
-                }
-                if (ReferenceEquals(_repository, requestRepository) == false)
+                GitRepository updated = await _repositoryService.OpenAsync(repositoryRoot);
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
                 {
                     return;
                 }
                 _repository = updated;
-                completionRepository = updated;
                 Conflicts.BindRepository(updated);
                 RepositoryMeta = FormatRepositoryMeta(updated);
                 _ = ObserveRepositoryAreaAsync(() => References.SetRepositoryAsync(updated), request, null);
@@ -1805,11 +1832,7 @@ namespace Bough.App.ViewModels
                     _ = ObserveRepositoryAreaAsync(() => LoadHistoryAsync(updated, request), request, null);
                 }
                 await RefreshConflictsFromLocalChangesAsync(updated);
-                if (request != _repositoryRequestVersion)
-                {
-                    return;
-                }
-                if (ReferenceEquals(_repository, updated) == false)
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
                 {
                     return;
                 }
@@ -1819,14 +1842,19 @@ namespace Bough.App.ViewModels
                     return;
                 }
                 await remoteStateLoad;
+                while (RemoteOperations.IsLoading == true)
+                {
+                    // A refresh took over the read that this push needs.
+                    if (RemoteOperations.IsBusy == true)
+                    {
+                        break;
+                    }
+                    await RemoteOperations.RefreshAsync();
+                }
             }
             catch (Exception exception)
             {
-                if (request != _repositoryRequestVersion)
-                {
-                    return;
-                }
-                if (ReferenceEquals(_repository, completionRepository) == false)
+                if (IsCurrentRootRequest(repositoryRoot, request) == false)
                 {
                     return;
                 }
@@ -1837,12 +1865,12 @@ namespace Bough.App.ViewModels
                 StatusMessage = completionMessage + Environment.NewLine + _errorLocalizer.GetDisplayMessage(exception);
                 return;
             }
-            await PushAfterCommitAsync(completionRepository, request, commitHash);
+            await PushAfterCommitAsync(repositoryRoot, request, commitHash);
         }
 
-        private async Task PushAfterCommitAsync(GitRepository repository, int request, string commitHash)
+        private async Task PushAfterCommitAsync(string repositoryRoot, int request, string commitHash)
         {
-            if (IsCurrentRepositoryRequest(repository, request) == false)
+            if (IsCurrentRootRequest(repositoryRoot, request) == false)
             {
                 return;
             }
@@ -1878,7 +1906,7 @@ namespace Bough.App.ViewModels
             {
                 if (PushAfterCommitRequestedAsync != null)
                 {
-                    started = await PushAfterCommitRequestedAsync(repository, request, commitHash);
+                    started = await PushAfterCommitRequestedAsync(RemoteOperations.CurrentRepository, request, commitHash);
                 }
             }
             catch (Exception exception)
@@ -1894,7 +1922,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (IsCurrentRepositoryRequest(repository, request) == false)
+            if (IsCurrentRootRequest(repositoryRoot, request) == false)
             {
                 return;
             }
@@ -1956,7 +1984,7 @@ namespace Bough.App.ViewModels
                 if (status == null)
                 {
                     status = await LocalChanges.RefreshStashSaveWorktreeAsync(result.Repository);
-                    if (IsCurrentStashSaveCompletion(repository, request) == false)
+                    if (IsCurrentRootRequest(repository.RootPath, request) == false)
                     {
                         return result;
                     }
@@ -1968,14 +1996,14 @@ namespace Bough.App.ViewModels
                 else
                 {
                     LocalChanges.ApplyStashWorktreeStatus(result.Repository, status);
-                    if (IsCurrentStashSaveCompletion(repository, request) == false)
+                    if (IsCurrentRootRequest(repository.RootPath, request) == false)
                     {
                         return result;
                     }
                 }
                 IReadOnlyList<string> paths = status.Files
                     .Where(file => file.IsConflict).Select(file => file.Path).ToArray();
-                await ApplyConflictPathsAsync(repository, paths);
+                await ApplyConflictPathsAsync(_repository, paths);
             }
             catch (Exception exception)
             {
@@ -1985,7 +2013,7 @@ namespace Bough.App.ViewModels
                     errors.Add(new LocalizedText(exception));
                 }
             }
-            if (IsCurrentStashSaveCompletion(repository, request) == false)
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return result;
             }
@@ -2009,19 +2037,6 @@ namespace Bough.App.ViewModels
                 StatusMessage = completion.ErrorText;
             }
             return completion;
-        }
-
-        private bool IsCurrentStashSaveCompletion(GitRepository repository, int request)
-        {
-            if (request != _repositoryRequestVersion)
-            {
-                return false;
-            }
-            if (ReferenceEquals(_repository, repository) == false)
-            {
-                return false;
-            }
-            return true;
         }
 
         public async Task CompleteStashApplyAsync(StashMutationResult result)
@@ -2085,15 +2100,7 @@ namespace Bough.App.ViewModels
                 {
                     await LocalChanges.RefreshStashWorktreeAsync(result.Repository);
                 }
-                if (request != _repositoryRequestVersion)
-                {
-                    return;
-                }
-                if (_repository == null)
-                {
-                    return;
-                }
-                if (_pathComparer.Equals(_repository.RootPath, result.Repository.RootPath) == false)
+                if (IsCurrentRootRequest(result.Repository.RootPath, request) == false)
                 {
                     return;
                 }
@@ -2130,7 +2137,11 @@ namespace Bough.App.ViewModels
                     }
                     if (History.ErrorText.Length == 0)
                     {
-                        return Task.CompletedTask;
+                        // Another commit's details can clear the text while the list is still unread.
+                        if (History.HasFailedRead == false)
+                        {
+                            return Task.CompletedTask;
+                        }
                     }
                 }
             }
@@ -2260,7 +2271,7 @@ namespace Bough.App.ViewModels
                     StatusMessage = Conflicts.StatusMessage;
                     return;
                 }
-                if (_actionResult == null)
+                if (KeepsStatusMessage(repository) == false)
                 {
                     SetStatusMessage(_stringHelper.GetString("NoUnresolvedConflicts"), false);
                 }
@@ -2297,17 +2308,9 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (ReferenceEquals(_repository, repository) == false)
-            {
-                return;
-            }
             int request = _repositoryRequestVersion;
             await RefreshConflictStateAsync(repository);
-            if (request != _repositoryRequestVersion)
-            {
-                return;
-            }
-            if (ReferenceEquals(_repository, repository) == false)
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
@@ -2320,47 +2323,27 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (ReferenceEquals(_repository, repository) == false)
-            {
-                return;
-            }
             int request = _repositoryRequestVersion;
-            await LocalChanges.LoadWorktreeAsync(repository, propagateReadError: true);
-            if (request != _repositoryRequestVersion)
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
-            if (ReferenceEquals(_repository, repository) == false)
+            await LocalChanges.LoadWorktreeAsync(_repository, propagateReadError: true);
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
-            await RefreshRevertStateAsync(repository, request);
-            if (request != _repositoryRequestVersion)
+            await RefreshRevertStateAsync(_repository, request);
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
-            if (ReferenceEquals(_repository, repository) == false)
+            await RefreshRebaseStateAsync(_repository, request);
+            if (IsCurrentRootRequest(repository.RootPath, request) == false)
             {
                 return;
             }
-            await RefreshRebaseStateAsync(repository, request);
-            if (request != _repositoryRequestVersion)
-            {
-                return;
-            }
-            if (ReferenceEquals(_repository, repository) == false)
-            {
-                return;
-            }
-            await RefreshConflictsFromLocalChangesAsync(repository, getConflictToPreserve);
-            if (request != _repositoryRequestVersion)
-            {
-                return;
-            }
-            if (ReferenceEquals(_repository, repository) == false)
-            {
-                return;
-            }
+            await RefreshConflictsFromLocalChangesAsync(_repository, getConflictToPreserve);
         }
 
         internal bool IsRevertStateLoading

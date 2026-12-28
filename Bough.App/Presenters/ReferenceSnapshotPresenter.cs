@@ -239,19 +239,6 @@ namespace Bough.App.Presenters
             _activeCancellation?.Cancel();
         }
 
-        public void TrackExternal(CancellationTokenSource cancellation)
-        {
-            _activeCancellation = cancellation;
-        }
-
-        public void ReleaseExternal(CancellationTokenSource cancellation)
-        {
-            if (_activeCancellation == cancellation)
-            {
-                _activeCancellation = null;
-            }
-        }
-
         public async Task<ReferenceSnapshotResult> LoadAsync(GitRepository repository)
         {
             _activeCancellation?.Cancel();
@@ -274,7 +261,10 @@ namespace Bough.App.Presenters
             }
             finally
             {
-                ReleaseExternal(cancellation);
+                if (_activeCancellation == cancellation)
+                {
+                    _activeCancellation = null;
+                }
             }
         }
 

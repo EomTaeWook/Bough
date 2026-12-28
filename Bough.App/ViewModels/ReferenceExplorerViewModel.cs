@@ -98,6 +98,7 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
         public event Action<string> ActionCompleted;
+        public event Action<string> ActionFailed;
         // Carries the action's own result, the message that also explains the failed read, and the error in that message.
         public event Action<string, string, LocalizedText> ActionRefreshFailed;
         public event Action<LocalizedText> TagPushReported;
@@ -299,7 +300,6 @@ namespace Bough.App.ViewModels
 
         public void BindRepository(GitRepository repository)
         {
-            _referenceBindingVersion++;
             bool differentRepository = _repository == null || repository == null;
             if (_repository != null && repository != null)
             {
@@ -308,6 +308,8 @@ namespace Bough.App.ViewModels
             }
             if (differentRepository)
             {
+                // A refresh binds the same repository again and must not end the work that is still running in it.
+                _referenceBindingVersion++;
                 _branchChangeVersion++;
                 _branchChangeInProgress = false;
                 _branchChangeTarget = null;
@@ -445,6 +447,25 @@ namespace Bough.App.ViewModels
                     {
                         IsBusy = false;
                     }
+                }
+            }
+        }
+
+        // A refresh can take over this read. It is then repeated, so that the finished action still reports its result.
+        private async Task<bool> RefreshAfterActionAsync(int bindingVersion)
+        {
+            while (true)
+            {
+                Task<bool> refresh = RefreshCoreAsync();
+                int snapshotRequest = _snapshotPresenter.RequestVersion;
+                bool refreshed = await refresh;
+                if (bindingVersion != _referenceBindingVersion)
+                {
+                    return false;
+                }
+                if (snapshotRequest == _snapshotPresenter.RequestVersion)
+                {
+                    return refreshed;
                 }
             }
         }
@@ -643,9 +664,7 @@ namespace Bough.App.ViewModels
                         {
                             return true;
                         }
-                        Task<bool> refresh = RefreshCoreAsync();
-                        int snapshotRequest = _snapshotPresenter.RequestVersion;
-                        bool refreshed = await refresh;
+                        bool refreshed = await RefreshAfterActionAsync(bindingVersion);
                         if (IsCurrentRepository(repository.RootPath) == false)
                         {
                             return true;
@@ -655,10 +674,6 @@ namespace Bough.App.ViewModels
                             return true;
                         }
                         if (request != _referenceMutationRequest)
-                        {
-                            return true;
-                        }
-                        if (snapshotRequest != _snapshotPresenter.RequestVersion)
                         {
                             return true;
                         }
@@ -705,11 +720,9 @@ namespace Bough.App.ViewModels
                     ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
                     return true;
                 }
-                Task<bool> refresh = RefreshCoreAsync();
-                int snapshotRequest = _snapshotPresenter.RequestVersion;
                 try
                 {
-                    await refresh;
+                    await RefreshAfterActionAsync(bindingVersion);
                 }
                 catch (Exception)
                 {
@@ -727,11 +740,8 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                if (snapshotRequest != _snapshotPresenter.RequestVersion)
-                {
-                    return false;
-                }
                 SetFailureStatusMessage(new LocalizedText(exception));
+                ActionFailed?.Invoke(StatusMessage);
                 return false;
             }
             finally
@@ -759,7 +769,7 @@ namespace Bough.App.ViewModels
             }
             GitRepository repository = _repository;
             GitRemoteTagDeletionPreview preview = await _mutationPresenter.GetRemoteTagDeletionPreviewAsync(repository, tag, remoteName, cancellationToken);
-            if (_repository != repository)
+            if (IsCurrentRepository(repositoryRoot) == false)
             {
                 throw new GitException("ReferenceSwitchMenuRepositoryChanged", null, Array.Empty<object>());
             }
@@ -918,9 +928,7 @@ namespace Bough.App.ViewModels
                             return true;
                         }
                         _repository = result.Repository;
-                        Task<bool> refresh = RefreshCoreAsync();
-                        int snapshotRequest = _snapshotPresenter.RequestVersion;
-                        bool refreshed = await refresh;
+                        bool refreshed = await RefreshAfterActionAsync(bindingVersion);
                         if (IsCurrentRepository(request.RepositoryRoot) == false)
                         {
                             return true;
@@ -930,10 +938,6 @@ namespace Bough.App.ViewModels
                             return true;
                         }
                         if (operation != _referenceMutationRequest)
-                        {
-                            return true;
-                        }
-                        if (snapshotRequest != _snapshotPresenter.RequestVersion)
                         {
                             return true;
                         }
@@ -981,11 +985,9 @@ namespace Bough.App.ViewModels
                     ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
                     return true;
                 }
-                Task<bool> refresh = RefreshCoreAsync();
-                int snapshotRequest = _snapshotPresenter.RequestVersion;
                 try
                 {
-                    await refresh;
+                    await RefreshAfterActionAsync(bindingVersion);
                 }
                 catch (Exception)
                 {
@@ -1000,10 +1002,6 @@ namespace Bough.App.ViewModels
                     return false;
                 }
                 if (operation != _referenceMutationRequest)
-                {
-                    return false;
-                }
-                if (snapshotRequest != _snapshotPresenter.RequestVersion)
                 {
                     return false;
                 }
@@ -1053,15 +1051,11 @@ namespace Bough.App.ViewModels
                 return false;
             }
             GitRepository repository = _repository;
-            int request = _snapshotPresenter.RequestVersion;
+            int bindingVersion = _referenceBindingVersion;
             try
             {
                 IReadOnlyList<GitLocalBranch> localBranches = await _referenceService.GetLocalBranchesAsync(repository);
-                if (request != _snapshotPresenter.RequestVersion)
-                {
-                    return false;
-                }
-                if (_repository != repository)
+                if (bindingVersion != _referenceBindingVersion)
                 {
                     return false;
                 }
@@ -1077,7 +1071,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (request == _snapshotPresenter.RequestVersion)
+                if (bindingVersion == _referenceBindingVersion)
                 {
                     SetFailureStatusMessage(new LocalizedText(exception));
                 }
@@ -1102,18 +1096,12 @@ namespace Bough.App.ViewModels
             }
             BranchSwitchFailureMessage = string.Empty;
             GitRepository repository = _repository;
-            int request = _snapshotPresenter.RequestVersion;
-            using CancellationTokenSource cancellation = new();
-            _snapshotPresenter.TrackExternal(cancellation);
+            int bindingVersion = _referenceBindingVersion;
             IsBusy = true;
             try
             {
-                IReadOnlyList<GitLocalBranch> localBranches = await _referenceService.GetLocalBranchesAsync(repository, cancellation.Token);
-                if (request != _snapshotPresenter.RequestVersion)
-                {
-                    return false;
-                }
-                if (_repository != repository)
+                IReadOnlyList<GitLocalBranch> localBranches = await _referenceService.GetLocalBranchesAsync(repository);
+                if (bindingVersion != _referenceBindingVersion)
                 {
                     return false;
                 }
@@ -1180,7 +1168,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (request == _snapshotPresenter.RequestVersion)
+                if (bindingVersion == _referenceBindingVersion)
                 {
                     StatusMessage = _stringHelper.Format("ReferenceRemoteCheckoutFailed", branch.FullName, CurrentBranchDisplay, _errorLocalizer.GetDisplayMessage(exception));
                     BranchSwitchFailureMessage = StatusMessage;
@@ -1189,10 +1177,9 @@ namespace Bough.App.ViewModels
             }
             finally
             {
-                _snapshotPresenter.ReleaseExternal(cancellation);
-                if (request == _snapshotPresenter.RequestVersion)
+                if (_snapshotPresenter.HasActiveLoad == false)
                 {
-                    IsBusy = false;
+                    IsBusy = _branchChangeInProgress;
                 }
             }
         }
@@ -1447,9 +1434,7 @@ namespace Bough.App.ViewModels
                     return true;
                 }
                 _repository = updated;
-                Task<bool> refresh = RefreshCoreAsync();
-                int snapshotRequest = _snapshotPresenter.RequestVersion;
-                bool refreshed = await refresh;
+                bool refreshed = await RefreshAfterActionAsync(bindingVersion);
                 if (operation != _branchChangeVersion)
                 {
                     return true;
@@ -1463,10 +1448,6 @@ namespace Bough.App.ViewModels
                     return true;
                 }
                 if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
-                {
-                    return true;
-                }
-                if (snapshotRequest != _snapshotPresenter.RequestVersion)
                 {
                     return true;
                 }
@@ -1515,9 +1496,7 @@ namespace Bough.App.ViewModels
                     ReportBranchReadFailure(successMessage, error);
                     return true;
                 }
-                Task<bool> refresh = RefreshCoreAsync();
-                int snapshotRequest = _snapshotPresenter.RequestVersion;
-                bool refreshed = await refresh;
+                bool refreshed = await RefreshAfterActionAsync(bindingVersion);
                 if (operation != _branchChangeVersion)
                 {
                     return false;
@@ -1531,10 +1510,6 @@ namespace Bough.App.ViewModels
                     return false;
                 }
                 if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
-                {
-                    return false;
-                }
-                if (snapshotRequest != _snapshotPresenter.RequestVersion)
                 {
                     return false;
                 }
