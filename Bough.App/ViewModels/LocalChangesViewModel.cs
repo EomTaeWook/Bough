@@ -449,6 +449,8 @@ namespace Bough.App.ViewModels
 
         public bool HasError { get { return ErrorText.Length > 0; } }
 
+        internal void DismissError() { ErrorText = string.Empty; }
+
         internal void AddWorkMessages(List<WorkMessage> messages)
         {
             if (_errorTextLocalization != null)

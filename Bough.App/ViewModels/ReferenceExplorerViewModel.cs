@@ -260,6 +260,32 @@ namespace Bough.App.ViewModels
         }
         public bool HasBranchSwitchFailure { get { return BranchSwitchFailureMessage.Length > 0; } }
 
+        internal bool HasError
+        {
+            get
+            {
+                if (HasBranchSwitchFailure == true)
+                {
+                    return true;
+                }
+                if (_statusText == null)
+                {
+                    return false;
+                }
+                return _statusText.HasError;
+            }
+        }
+
+        internal void DismissError()
+        {
+            if (HasError == false)
+            {
+                return;
+            }
+            SetBranchSwitchFailure(null);
+            SetStatusMessage(null);
+        }
+
         private void SetBranchSwitchFailure(LocalizedText failure)
         {
             string previousMessage = BranchSwitchFailureMessage;

@@ -16,6 +16,14 @@
     <Style Selector="TextBlock">
       <Setter Property="Foreground" Value="{DynamicResource BoughBrushText}" />
     </Style>
+    <Style Selector="Border.sidebarStatus">
+      <Setter Property="Background" Value="{DynamicResource BoughBrushSidebar}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BoughBrushBorder}" />
+    </Style>
+    <Style Selector="Border.sidebarStatus.error">
+      <Setter Property="Background" Value="{DynamicResource BoughBrushErrorSurface}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BoughBrushError}" />
+    </Style>
     <Style Selector="Button">
       <Setter Property="Padding" Value="12,4" />
       <Setter Property="CornerRadius" Value="6" />
@@ -323,16 +331,21 @@
               <views:ReferenceExplorerView DataContext="{Binding References}" />
             </Grid>
           </Border>
-          <Border Grid.Row="2" IsVisible="{Binding HasSidebarStatus}"
-                  Background="{DynamicResource BoughBrushSidebar}" BorderBrush="{DynamicResource BoughBrushBorder}"
+          <Border x:Name="SidebarStatusArea" Grid.Row="2" IsVisible="{Binding HasSidebarStatus}"
+                  Classes="sidebarStatus" Classes.error="{Binding HasSidebarError}"
                   BorderThickness="0,1,0,0" Padding="12,8">
             <StackPanel Spacing="8">
-              <!-- The tooltip is set here because it would inherit the two-line limit of the text. -->
-              <StackPanel IsVisible="{Binding HasSidebarStatusText}" Spacing="8" Background="Transparent" ToolTip.Tip="{Binding SidebarStatusText}">
-                <TextBlock x:Name="SidebarStatusPreview" Text="{Binding SidebarStatusText}" TextWrapping="Wrap"
-                           MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="12"
-                           Foreground="{DynamicResource BoughBrushTextMuted}" />
-              </StackPanel>
+              <Grid IsVisible="{Binding HasSidebarStatusText}" ColumnDefinitions="*,Auto">
+                <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled" VerticalAlignment="Center">
+                  <SelectableTextBlock x:Name="SidebarStatusPreview" Text="{Binding SidebarStatusText}" TextWrapping="Wrap" Margin="0,0,8,0" />
+                </ScrollViewer>
+                <Button x:Name="DismissSidebarErrorButton" Grid.Column="1" IsVisible="{Binding HasSidebarError}" Command="{Binding DismissSidebarErrorCommand}"
+                        Width="32" Height="32" Padding="0" Margin="0,-4,-8,0" Background="Transparent" BorderThickness="0" VerticalAlignment="Top"
+                        HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                        ToolTip.Tip="{Binding DismissSidebarErrorText}" AutomationProperties.Name="{Binding DismissSidebarErrorText}">
+                  <PathIcon Data="{StaticResource BoughIconClose}" Classes="boughIcon" Width="12" Height="12" />
+                </Button>
+              </Grid>
               <ProgressBar x:Name="SidebarProgressBar" IsVisible="{Binding IsMainProgress}" IsIndeterminate="True" Height="3" />
             </StackPanel>
           </Border>

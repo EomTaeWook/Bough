@@ -472,6 +472,29 @@ namespace Bough.App.ViewModels
             }
         }
 
+        // A path result clears the status result, so a status result is always the newer one.
+        internal bool HasStatusError
+        {
+            get
+            {
+                if (_statusResult != null)
+                {
+                    if (_statusResult.Error != null)
+                    {
+                        return true;
+                    }
+                    return _statusResult.RefreshError != null;
+                }
+                if (_gitPathResult == null)
+                {
+                    return false;
+                }
+                return _gitPathResult.Error != null;
+            }
+        }
+
+        internal void DismissStatusMessage() { StatusMessage = string.Empty; }
+
         internal StringHelper Strings { get { return _stringHelper; } }
         internal GitErrorLocalizer Errors { get { return _errorLocalizer; } }
 

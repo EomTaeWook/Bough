@@ -48,6 +48,24 @@ namespace Bough.App.Localization
             return parts.OfType<LocalizedText>().Any(text => text.Includes(message, strings));
         }
 
+        // True when this text or one of its parts reports an exception.
+        public bool HasError
+        {
+            get
+            {
+                if (_error != null)
+                {
+                    return true;
+                }
+                object[] parts = _lines ?? _arguments;
+                if (parts == null)
+                {
+                    return false;
+                }
+                return parts.OfType<LocalizedText>().Any(text => text.HasError == true);
+            }
+        }
+
         public string GetText(StringHelper strings)
         {
             if (_error != null)

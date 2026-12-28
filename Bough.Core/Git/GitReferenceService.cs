@@ -259,7 +259,19 @@ namespace Bough.Core.Git
                     return await _repositoryService.OpenAsync(repository.RootPath, cancellationToken);
                 }
             }
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--no-guess", branchName }, false, cancellationToken);
+            try
+            {
+                await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--no-guess", branchName }, false, cancellationToken);
+            }
+            catch (GitException exception)
+            {
+                string openFolder = await ReadBranchFolderAsync(repository, branchName, cancellationToken);
+                if (openFolder.Length > 0)
+                {
+                    throw new GitException("ReferenceBranchOpenInOtherFolder", exception, openFolder);
+                }
+                throw;
+            }
             GitRepository updated = await ReadCreatedBranchRepositoryAsync(repository.RootPath, cancellationToken);
             if (updated.CurrentBranch != branchName)
             {
@@ -267,6 +279,22 @@ namespace Bough.Core.Git
                 throw new GitException(GitCommitActionService.StateReadFailedCode, branchMismatch, Array.Empty<object>());
             }
             return updated;
+        }
+
+        // Git opens a branch in one folder only, so a branch that a linked worktree uses cannot be opened here.
+        private async Task<string> ReadBranchFolderAsync(GitRepository repository, string branchName, CancellationToken cancellationToken)
+        {
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "for-each-ref", "--format=%(worktreepath)", $"refs/heads/{branchName}" }, true, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                return string.Empty;
+            }
+            string folder = result.Output.TrimEnd('\r', '\n');
+            if (folder.Length == 0)
+            {
+                return string.Empty;
+            }
+            return Path.GetFullPath(folder);
         }
 
         public async Task DeleteLocalBranchAsync(GitRepository repository, GitLocalBranch branch, CancellationToken cancellationToken = default)

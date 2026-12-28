@@ -129,6 +129,7 @@ namespace Bough.App.ViewModels
             _repositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
             _repositoryMeta = _stringHelper.GetString("RepositorySidebarHint");
             RefreshCommand = new AsyncRelayCommand(RefreshAsync, CanRefresh);
+            DismissSidebarErrorCommand = new RelayCommand(DismissSidebarError);
             ShowHistoryCommand = new AsyncRelayCommand(ShowHistoryAsync, CanNavigate);
             ShowLocalChangesCommand = new AsyncRelayCommand(ShowLocalChangesAsync, CanNavigate);
             ShowGitSettingsCommand = new AsyncRelayCommand(ShowGitSettingsAsync, CanShowGitSettings);
@@ -428,10 +429,49 @@ namespace Bough.App.ViewModels
             }
         }
 
+        public bool HasSidebarError
+        {
+            get
+            {
+                if (References.HasError == true)
+                {
+                    return true;
+                }
+                if (_applicationUpdateStartupError != null)
+                {
+                    return true;
+                }
+                if (_mainStatusText != null)
+                {
+                    if (_mainStatusText.HasError == true)
+                    {
+                        return true;
+                    }
+                }
+                if (_visibleLocalChangesErrorText.Length > 0)
+                {
+                    return true;
+                }
+                if (_visibleStashErrorText.Length > 0)
+                {
+                    return true;
+                }
+                if (_visibleGitSettingsStatusMessage.Length == 0)
+                {
+                    return false;
+                }
+                return GitSettings.HasStatusError;
+            }
+        }
+
+        public string DismissSidebarErrorText { get { return _stringHelper.GetString("MainDismissError"); } }
+
         public bool HasSidebarStatusText { get { return SidebarStatusText.Length > 0; } }
         public bool HasSidebarStatus { get { return HasSidebarStatusText || IsMainProgress; } }
 
         public AsyncRelayCommand RefreshCommand { get; }
+
+        public RelayCommand DismissSidebarErrorCommand { get; }
 
         public AsyncRelayCommand ShowHistoryCommand { get; }
         public AsyncRelayCommand ShowLocalChangesCommand { get; }
@@ -616,7 +656,7 @@ namespace Bough.App.ViewModels
         private void ReportReadErrors(List<LocalizedText> errors)
         {
             LocalizedText actionResult = _actionResult;
-            // The errors come first because the status area shows only two lines.
+            // The errors come first because the user has to act on them.
             SetStatusMessage(LocalizedText.Lines([.. errors, actionResult]), true, errors.ToArray());
             if (actionResult == null)
             {
@@ -2679,9 +2719,50 @@ namespace Bough.App.ViewModels
             NotifySidebarStatusChanged();
         }
 
+        // The result of a finished action and the work that is still running stay visible.
+        private void DismissSidebarError()
+        {
+            References.DismissError();
+            _applicationUpdateStartupError = null;
+            if (_visibleLocalChangesErrorText.Length > 0)
+            {
+                LocalChanges.DismissError();
+            }
+            if (_visibleStashErrorText.Length > 0)
+            {
+                LocalChanges.Stashes.DismissError();
+            }
+            if (_visibleGitSettingsStatusMessage.Length > 0)
+            {
+                if (GitSettings.HasStatusError == true)
+                {
+                    GitSettings.DismissStatusMessage();
+                }
+            }
+            if (_mainStatusText != null)
+            {
+                if (_mainStatusText.HasError == true)
+                {
+                    DismissMainError();
+                }
+            }
+            NotifySidebarStatusChanged();
+        }
+
+        private void DismissMainError()
+        {
+            if (_actionResult == null)
+            {
+                SetStatusMessage(null, false);
+                return;
+            }
+            ReportActionResult(_actionResult);
+        }
+
         internal void NotifySidebarStatusChanged()
         {
             OnPropertyChanged(nameof(IsMainProgress));
+            OnPropertyChanged(nameof(HasSidebarError));
             OnPropertyChanged(nameof(SidebarStatusText));
             OnPropertyChanged(nameof(HasSidebarStatusText));
             OnPropertyChanged(nameof(HasSidebarStatus));

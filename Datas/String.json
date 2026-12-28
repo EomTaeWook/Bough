@@ -7492,5 +7492,17 @@
     "Name": "MainCloseAfterWork",
     "Kor": "진행 중인 작업이 끝나면 앱을 닫습니다.",
     "Eng": "Bough will close when the current work finishes."
+  },
+  {
+    "Id": 3350,
+    "Name": "ReferenceBranchOpenInOtherFolder",
+    "Kor": "이 브랜치는 다른 폴더에서 이미 열려 있어 여기서는 열 수 없습니다. 열려 있는 폴더: {0}",
+    "Eng": "This branch is already open in another folder, so it cannot be opened here. Open in: {0}"
+  },
+  {
+    "Id": 3351,
+    "Name": "MainDismissError",
+    "Kor": "오류 메시지 닫기",
+    "Eng": "Close error message"
   }
 ]
