@@ -446,6 +446,7 @@ namespace Bough.App.ViewModels
                         _previewPresenter.Invalidate();
                     }
                     _repository = repository;
+                    _previewPresenter.RestartStopped();
                     NotifyCommandStates();
                     return;
                 }
@@ -522,6 +523,7 @@ namespace Bough.App.ViewModels
             {
                 if (requestVersion == _requestVersion)
                 {
+                    _previewPresenter.RestartStopped();
                     if (_isMutating == false)
                     {
                         IsBusy = false;
@@ -538,7 +540,6 @@ namespace Bough.App.ViewModels
 
         public void ResumePreview() { _previewPresenter.Resume(); }
 
-        internal void RestartStoppedPreview() { _previewPresenter.RestartStopped(); }
 
         internal void ApplyPreviewDisplay(GitStashPreview preview)
         {
@@ -705,6 +706,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
+            _previewPresenter.RestartStopped();
             if (_isMutating == true)
             {
                 return;
@@ -849,6 +851,7 @@ namespace Bough.App.ViewModels
             }
 
             _isMutating = false;
+            _previewPresenter.RestartStopped();
             IsBusy = false;
         }
 
@@ -868,9 +871,32 @@ namespace Bough.App.ViewModels
             return string.Equals(_repository.RootPath, repository.RootPath, comparison);
         }
 
+        // The same commit can be listed more than once. A new entry changes the names, so the copies are counted from the oldest one.
+        internal static string GetEntryKey(IReadOnlyList<GitStashEntry> entries, GitStashEntry entry)
+        {
+            int olderCopies = 0;
+            for (int index = entries.Count - 1; index >= 0; index--)
+            {
+                if (ReferenceEquals(entries[index], entry) == true)
+                {
+                    break;
+                }
+                if (entries[index].CommitHash == entry.CommitHash)
+                {
+                    olderCopies++;
+                }
+            }
+            return $"{entry.CommitHash}:{olderCopies}";
+        }
+
         private void ApplyEntries(IReadOnlyList<GitStashEntry> entries)
         {
             string selectedHash = SelectedStash?.CommitHash;
+            string selectedKey = null;
+            if (selectedHash != null)
+            {
+                selectedKey = GetEntryKey(_stashes, SelectedStash);
+            }
             SelectedStash = null;
             _hasLoadedList = true;
             _stashes.Clear();
@@ -882,7 +908,8 @@ namespace Bough.App.ViewModels
             UpdateCollectionState();
             if (selectedHash != null)
             {
-                SelectedStash = _stashes.FirstOrDefault(stash => stash.CommitHash == selectedHash);
+                GitStashEntry[] copies = _stashes.Where(stash => stash.CommitHash == selectedHash).ToArray();
+                SelectedStash = copies.FirstOrDefault(stash => GetEntryKey(_stashes, stash) == selectedKey) ?? copies.FirstOrDefault();
             }
         }
 

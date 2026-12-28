@@ -62,7 +62,7 @@ namespace Bough.App.Presenters
             _activeCancellation?.Cancel();
         }
 
-        // A list read stops the preview and requests it again with the new list, but a failed or abandoned read does not.
+        // Other work can stop a preview that is still read. When that work ends without selecting the entry again, the preview starts over.
         public void RestartStopped()
         {
             if (_stopped == false)

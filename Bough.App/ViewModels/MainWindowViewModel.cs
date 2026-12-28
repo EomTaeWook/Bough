@@ -1691,12 +1691,12 @@ namespace Bough.App.ViewModels
             await ShowStashesAsync(null);
         }
 
-        private async void OnStashSelected(string commitHash)
+        private async void OnStashSelected(GitStashEntry entry)
         {
-            await ShowStashesAsync(commitHash);
+            await ShowStashesAsync(entry);
         }
 
-        private async Task ShowStashesAsync(string commitHash)
+        private async Task ShowStashesAsync(GitStashEntry entry)
         {
             if (_repository == null)
             {
@@ -1708,10 +1708,10 @@ namespace Bough.App.ViewModels
             IsGitSettingsView = false;
             string repositoryRoot = _repository.RootPath;
             int request = _repositoryRequestVersion;
-            if (commitHash != null)
+            if (entry != null)
             {
                 // Selected before the read, so an entry that the user chooses during the read is the later choice and stays.
-                LocalChanges.Stashes.SelectedStash = LocalChanges.Stashes.Stashes.FirstOrDefault(item => item.CommitHash == commitHash);
+                LocalChanges.Stashes.SelectedStash = entry;
             }
             try
             {
@@ -1726,11 +1726,6 @@ namespace Bough.App.ViewModels
                         return;
                     }
                 }
-                if (IsStashView == false)
-                {
-                    return;
-                }
-                LocalChanges.Stashes.RestartStoppedPreview();
             }
             catch (Exception exception)
             {

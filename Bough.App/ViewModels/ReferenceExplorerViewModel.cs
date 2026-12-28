@@ -91,7 +91,7 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository> RepositoryChanged;
         public event Action<string> TagCommitSelected;
         public event Action StashesRequested;
-        public event Action<string> StashSelected;
+        public event Action<GitStashEntry> StashSelected;
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
         public event Action<LocalizedText> ActionCompleted;
@@ -1321,7 +1321,7 @@ namespace Bough.App.ViewModels
         {
             if (stash != null)
             {
-                StashSelected?.Invoke(stash.CommitHash);
+                StashSelected?.Invoke(stash);
             }
         }
 
@@ -1753,7 +1753,7 @@ namespace Bough.App.ViewModels
             }
             foreach (GitStashEntry stash in Stashes)
             {
-                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + stash.CommitHash, stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
+                stashes.Children.Add(CreateTreeNode(expanded, "stash:" + StashViewModel.GetEntryKey(Stashes, stash), stash.DisplayText, string.Empty, $"{stash.DisplayText}\n{stash.CommitHash}", ReferenceTreeNodeKind.Stash, stash, false, false, false));
             }
         }
 
