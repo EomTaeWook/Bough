@@ -12,6 +12,7 @@ namespace Bough.Core.Git
 {
     public class GitReferenceService
     {
+        private static readonly GitTagNameComparer _tagNameComparer = new();
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private static readonly string[] _allReferencesArguments = new string[] { "for-each-ref", "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)", "refs/heads", "refs/remotes", "refs/tags" };
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
@@ -242,7 +243,8 @@ namespace Bough.Core.Git
             }
 
             IReadOnlyList<GitSubmodule> submodules = await ReadSubmodulesAsync(repository, cancellationToken);
-            return new GitReferenceSnapshot(currentBranch, branches.ToArray(), remotes.ToArray(), tags.ToArray(), submodules);
+            GitTag[] newestTags = tags.OrderByDescending(tag => tag.Name, _tagNameComparer).ToArray();
+            return new GitReferenceSnapshot(currentBranch, branches.ToArray(), remotes.ToArray(), newestTags, submodules);
         }
 
         public async Task<GitRepository> SwitchBranchAsync(GitRepository repository, string branchName, CancellationToken cancellationToken = default)
@@ -825,7 +827,7 @@ namespace Bough.Core.Git
                 }
                 candidates.RemoveAll(tag => tag.ReferenceName == referenceName);
             }
-            return candidates.ToArray();
+            return candidates.OrderByDescending(tag => tag.Name, _tagNameComparer).ToArray();
         }
 
         public async Task<bool> PushTagAsync(GitRepository repository, GitTag tag, string remoteName, string expectedPushUrl, CancellationToken cancellationToken = default)
