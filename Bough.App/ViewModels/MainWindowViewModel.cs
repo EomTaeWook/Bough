@@ -1146,12 +1146,10 @@ namespace Bough.App.ViewModels
             }
             finally
             {
+                // An action can replace the repository object meanwhile, and the ended read must still stop being shown as loading.
                 if (request == _repositoryRequestVersion)
                 {
-                    if (ReferenceEquals(_repository, repository))
-                    {
-                        completed?.Invoke();
-                    }
+                    completed?.Invoke();
                 }
             }
         }
@@ -1195,6 +1193,20 @@ namespace Bough.App.ViewModels
                 return false;
             }
             return true;
+        }
+
+        // A refresh replaces the repository object, so a finished command asks only whether the same repository is still open.
+        internal bool IsCurrentRootRequest(string repositoryRoot, int request)
+        {
+            if (request != _repositoryRequestVersion)
+            {
+                return false;
+            }
+            if (_repository == null)
+            {
+                return false;
+            }
+            return _pathComparer.Equals(_repository.RootPath, repositoryRoot);
         }
 
         internal async Task RefreshRebaseStateAsync(GitRepository repository, int request)
@@ -1331,7 +1343,7 @@ namespace Bough.App.ViewModels
             Conflicts.BindRepository(repository);
             RepositoryMeta = FormatRepositoryMeta(repository);
             bool loadHistory = IsHistoryView;
-            if (History.ErrorText.Length > 0)
+            if (History.HasFailedRead == true)
             {
                 // The failed read is repeated even while another screen is open.
                 loadHistory = true;
@@ -1456,15 +1468,7 @@ namespace Bough.App.ViewModels
 
         internal bool TryAdoptRepository(GitRepository updated, int repositoryRequestVersion)
         {
-            if (repositoryRequestVersion != _repositoryRequestVersion)
-            {
-                return false;
-            }
-            if (_repository == null)
-            {
-                return false;
-            }
-            if (_pathComparer.Equals(_repository.RootPath, updated.RootPath) == false)
+            if (IsCurrentRootRequest(updated.RootPath, repositoryRequestVersion) == false)
             {
                 return false;
             }
@@ -2415,12 +2419,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            GitRepository repository = original;
-            if (result.Repository != null)
-            {
-                repository = result.Repository;
-            }
-            if (IsCurrentRepositoryRequest(repository, request) == false)
+            if (IsCurrentRootRequest(original.RootPath, request) == false)
             {
                 return;
             }
@@ -2496,14 +2495,14 @@ namespace Bough.App.ViewModels
                     bool rebaseInProgress = await _repositoryService.IsRebaseInProgressAsync(updated, token);
                     IReadOnlyList<string> conflicts = await _repositoryService.GetConflictPathsAsync(updated, token);
 
-                    if (IsCurrentRebaseRequest(requestedRepository.RootPath, request))
+                    if (IsCurrentRootRequest(requestedRepository.RootPath, request))
                     {
                         await ApplyRebaseResultAsync(updated, rebaseInProgress, conflicts, request);
                     }
 
                     if (conflicts.Count > 0)
                     {
-                        if (IsCurrentRebaseRequest(requestedRepository.RootPath, request))
+                        if (IsCurrentRootRequest(requestedRepository.RootPath, request))
                         {
                             StatusMessage = _stringHelper.Format("RebaseNextConflicts", conflicts.Count);
                         }
@@ -2515,7 +2514,7 @@ namespace Bough.App.ViewModels
                         throw new GitException("RebaseContinueFailed", null, result.ExitCode, result.Error.Trim());
                     }
 
-                    if (IsCurrentRebaseRequest(requestedRepository.RootPath, request) == false)
+                    if (IsCurrentRootRequest(requestedRepository.RootPath, request) == false)
                     {
                         return;
                     }
@@ -2529,7 +2528,7 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (IsCurrentRebaseRequest(requestedRepository.RootPath, request))
+                if (IsCurrentRootRequest(requestedRepository.RootPath, request))
                 {
                     StatusMessage = _errorLocalizer.GetDisplayMessage(exception);
                 }
@@ -2539,7 +2538,7 @@ namespace Bough.App.ViewModels
         private async Task ApplyRebaseResultAsync(GitRepository updated, bool rebaseInProgress,
             IReadOnlyList<string> conflicts, int request)
         {
-            if (IsCurrentRebaseRequest(updated.RootPath, request) == false)
+            if (IsCurrentRootRequest(updated.RootPath, request) == false)
             {
                 return;
             }
@@ -2549,13 +2548,13 @@ namespace Bough.App.ViewModels
             RepositoryMeta = FormatRepositoryMeta(updated);
             IsRebaseInProgress = rebaseInProgress;
             await ApplyConflictPathsAsync(updated, conflicts);
-            if (IsCurrentRebaseRequest(updated.RootPath, request) == false)
+            if (IsCurrentRootRequest(updated.RootPath, request) == false)
             {
                 return;
             }
 
             await LocalChanges.LoadWorktreeAsync(updated);
-            if (IsCurrentRebaseRequest(updated.RootPath, request) == false)
+            if (IsCurrentRootRequest(updated.RootPath, request) == false)
             {
                 return;
             }
@@ -2564,19 +2563,6 @@ namespace Bough.App.ViewModels
             Task references = References.SetRepositoryAsync(updated);
             Task remote = RemoteOperations.SetRepositoryAsync(updated);
             await Task.WhenAll(history, references, remote);
-        }
-
-        private bool IsCurrentRebaseRequest(string repositoryRoot, int request)
-        {
-            if (request != _repositoryRequestVersion)
-            {
-                return false;
-            }
-            if (_repository == null)
-            {
-                return false;
-            }
-            return _pathComparer.Equals(_repository.RootPath, repositoryRoot);
         }
 
         private void OnGitOperationQueueStateChanged(GitOperationQueueState state)

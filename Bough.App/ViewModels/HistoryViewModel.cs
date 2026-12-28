@@ -88,6 +88,7 @@ namespace Bough.App.ViewModels
         private Task _listLoadTask = Task.CompletedTask;
         private bool _hasLoadedHistory;
         private Exception _historyLoadError;
+        private bool _actionReadFailed;
         private Exception _pageLoadError;
         private LocalizedText _navigationMessage;
         private HistoryTreeItem _selectedTreeFile;
@@ -553,6 +554,7 @@ namespace Bough.App.ViewModels
             _listLoadTask = Task.CompletedTask;
             _hasLoadedHistory = false;
             _historyLoadError = null;
+            _actionReadFailed = false;
             _pageLoadError = null;
             _listPresenter.Invalidate();
             _graphCursor = _graphBuilder.CreateCursor();
@@ -658,6 +660,7 @@ namespace Bough.App.ViewModels
                 if (result.ReadError != null)
                 {
                     SetLocalizedErrorText(new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError)));
+                    _actionReadFailed = true;
                     if (result.Outcome == GitRevertOutcome.Completed)
                     {
                         ActionRefreshFailed?.Invoke(message, ErrorText + Environment.NewLine + message, _errorTextLocalization);
@@ -774,6 +777,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(exception)));
+                    _actionReadFailed = true;
                     ActionRefreshFailed?.Invoke(successMessage, ErrorText, _errorTextLocalization);
                     return true;
                 }
@@ -965,6 +969,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(readError)));
+                    _actionReadFailed = true;
                     ActionRefreshFailed?.Invoke(successMessage, ErrorText, _errorTextLocalization);
                     return true;
                 }
@@ -1083,6 +1088,8 @@ namespace Bough.App.ViewModels
         }
 
         internal bool HasLoadedHistory { get { return _hasLoadedHistory; } }
+        // ErrorText also holds file menu and clipboard errors, which do not mean that the history could not be read.
+        internal bool HasFailedRead { get { return _historyLoadError != null || _actionReadFailed; } }
         internal Exception HistoryQueryError
         {
             get
@@ -1254,6 +1261,7 @@ namespace Bough.App.ViewModels
             ErrorText = string.Empty;
             PageErrorText = string.Empty;
             _historyLoadError = null;
+            _actionReadFailed = false;
             _pageLoadError = null;
             HistoryListResult result = null;
             try
@@ -1290,6 +1298,7 @@ namespace Bough.App.ViewModels
                 if (MatchesLoadedPrefix(page))
                 {
                     HasMore = Commits.Count > page.Commits.Count || page.HasMore;
+                    ReloadFailedDetails();
                     return;
                 }
 
@@ -1457,6 +1466,25 @@ namespace Bough.App.ViewModels
                 return false;
             }
             return _repository.RootPath == repository.RootPath;
+        }
+
+        // An unchanged list keeps its selection, so the details that could not be read need their own retry.
+        private void ReloadFailedDetails()
+        {
+            if (_detailError == null)
+            {
+                return;
+            }
+            if (SelectedCommit == null)
+            {
+                return;
+            }
+            if (_inspection == null)
+            {
+                _inspectionLoadTask = LoadInspectionAsync(SelectedCommit);
+                return;
+            }
+            _ = LoadChangesAsync();
         }
 
         private async Task LoadInspectionAsync(HistoryCommitItem selected)

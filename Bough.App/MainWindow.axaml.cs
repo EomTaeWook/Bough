@@ -881,15 +881,6 @@ namespace Bough.App
             {
                 return;
             }
-            GitRepository applied = repository;
-            if (result.Repository != null)
-            {
-                applied = result.Repository;
-            }
-            if (ReferenceEquals(_viewModel.CurrentRepository, applied) == false)
-            {
-                return;
-            }
             if (result.Outcome != GitRevertOutcome.Aborted)
             {
                 return;

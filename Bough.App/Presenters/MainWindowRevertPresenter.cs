@@ -120,7 +120,7 @@ namespace Bough.App.Presenters
             }
             catch (Exception exception)
             {
-                if (_model.IsCurrentRepositoryRequest(repository, request) == false)
+                if (_model.IsCurrentRootRequest(repository.RootPath, request) == false)
                 {
                     return;
                 }
@@ -154,7 +154,7 @@ namespace Bough.App.Presenters
             }
             catch (Exception exception)
             {
-                if (_model.IsCurrentRepositoryRequest(repository, request) == false)
+                if (_model.IsCurrentRootRequest(repository.RootPath, request) == false)
                 {
                     return null;
                 }
@@ -172,11 +172,12 @@ namespace Bough.App.Presenters
             }
             // The original root remains dirty even if its completion belongs to an older screen.
             _model.MarkHistoryReferencesDirty(original);
-            if (_model.IsCurrentRepositoryRequest(original, request) == false)
+            if (_model.IsCurrentRootRequest(original.RootPath, request) == false)
             {
                 return;
             }
-            GitRepository repository = original;
+            // A refresh can have replaced the original object while the command ran.
+            GitRepository repository = _model.CurrentRepository;
             if (result.Repository != null)
             {
                 if (_pathComparer.Equals(result.Repository.RootPath, original.RootPath) == false)
