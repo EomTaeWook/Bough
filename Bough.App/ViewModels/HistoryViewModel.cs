@@ -155,8 +155,8 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository> RepositoryChanged;
         public event Action<string> ActionMessage;
         public event Action<string> ActionCompleted;
-        // Carries the action's own result and the message that also explains the failed read.
-        public event Action<string, string> ActionRefreshFailed;
+        // Carries the action's own result, the message that also explains the failed read, and the error in that message.
+        public event Action<string, string, LocalizedText> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
         public GitHistoryScope SelectedScope { get { return _selectedScope; } }
         public bool IsAllScope { get { return SelectedScope == GitHistoryScope.All; } }
@@ -660,7 +660,7 @@ namespace Bough.App.ViewModels
                     SetLocalizedErrorText(new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError)));
                     if (result.Outcome == GitRevertOutcome.Completed)
                     {
-                        ActionRefreshFailed?.Invoke(message, ErrorText + Environment.NewLine + message);
+                        ActionRefreshFailed?.Invoke(message, ErrorText + Environment.NewLine + message, _errorTextLocalization);
                         return;
                     }
                     ActionMessage?.Invoke(message + Environment.NewLine + ErrorText);
@@ -774,7 +774,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(exception)));
-                    ActionRefreshFailed?.Invoke(successMessage, ErrorText);
+                    ActionRefreshFailed?.Invoke(successMessage, ErrorText, _errorTextLocalization);
                     return true;
                 }
                 if (exception is OperationCanceledException)
@@ -909,7 +909,7 @@ namespace Bough.App.ViewModels
                     if (_historyLoadError != null)
                     {
                         SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(_historyLoadError)));
-                        ActionRefreshFailed?.Invoke(successMessage, ErrorText);
+                        ActionRefreshFailed?.Invoke(successMessage, ErrorText, _errorTextLocalization);
                         return true;
                     }
                     ActionCompleted?.Invoke(successMessage);
@@ -965,7 +965,7 @@ namespace Bough.App.ViewModels
                 if (mutationSucceeded)
                 {
                     SetLocalizedErrorText(new LocalizedText("MutationCompletedReadFailed", new LocalizedText(readError)));
-                    ActionRefreshFailed?.Invoke(successMessage, ErrorText);
+                    ActionRefreshFailed?.Invoke(successMessage, ErrorText, _errorTextLocalization);
                     return true;
                 }
                 ReportActionError(exception);

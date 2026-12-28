@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 
 namespace Bough.App.Localization
 {
@@ -17,6 +18,20 @@ namespace Bough.App.Localization
         public LocalizedText(Exception error)
         {
             _error = error;
+        }
+
+        // True when this text is the given message or was made from it.
+        public bool Includes(string message, StringHelper strings)
+        {
+            if (GetText(strings) == message)
+            {
+                return true;
+            }
+            if (_arguments == null)
+            {
+                return false;
+            }
+            return _arguments.OfType<LocalizedText>().Any(text => text.Includes(message, strings));
         }
 
         public string GetText(StringHelper strings)

@@ -98,8 +98,8 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
         public event Action<string> ActionCompleted;
-        // Carries the action's own result and the message that also explains the failed read.
-        public event Action<string, string> ActionRefreshFailed;
+        // Carries the action's own result, the message that also explains the failed read, and the error in that message.
+        public event Action<string, string, LocalizedText> ActionRefreshFailed;
         public event Action<LocalizedText> TagPushReported;
         public GitRepository CurrentRepository { get { return _repository; } }
         internal int ReferenceBindingVersion { get { return _referenceBindingVersion; } }
@@ -195,22 +195,23 @@ namespace Bough.App.ViewModels
             ActionCompleted?.Invoke(message);
         }
 
-        private void ReportActionRefreshFailed(string actionResult, string message)
+        private void ReportActionRefreshFailed(string actionResult, string message, LocalizedText error)
         {
             StatusMessage = string.Empty;
-            ActionRefreshFailed?.Invoke(actionResult, message);
+            ActionRefreshFailed?.Invoke(actionResult, message, error);
         }
 
         private void ReportBranchReadFailure(string successMessage, Exception error)
         {
-            string message = _stringHelper.Format("MutationCompletedReadFailed", _errorLocalizer.GetDisplayMessage(error));
+            LocalizedText readFailure = new("MutationCompletedReadFailed", new LocalizedText(error));
+            string message = readFailure.GetText(_stringHelper);
             if (IsUnexpectedBranch(error) == true)
             {
                 BranchSwitchFailureMessage = message;
                 StatusMessage = message;
                 return;
             }
-            ReportActionRefreshFailed(successMessage, message);
+            ReportActionRefreshFailed(successMessage, message, readFailure);
         }
 
         // The command finished on another branch, so the requested change must not be reported as a success.
@@ -669,7 +670,7 @@ namespace Bough.App.ViewModels
                         }
                         else
                         {
-                            ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, StatusMessage));
+                            ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, StatusMessage), _statusFailure);
                         }
                         return true;
                     }
@@ -701,7 +702,7 @@ namespace Bough.App.ViewModels
                 }
                 if (mutationSucceeded)
                 {
-                    ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)));
+                    ReportActionRefreshFailed(successMessage, _stringHelper.Format(refreshFailureKey, successMessage, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -913,7 +914,7 @@ namespace Bough.App.ViewModels
                         string message = describeResult(result);
                         if (result.ReadError != null)
                         {
-                            ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)));
+                            ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(result.ReadError)), new LocalizedText(result.ReadError));
                             return true;
                         }
                         _repository = result.Repository;
@@ -944,7 +945,7 @@ namespace Bough.App.ViewModels
                         }
                         else
                         {
-                            ReportActionRefreshFailed(message, describeRefreshFailure(message, StatusMessage));
+                            ReportActionRefreshFailed(message, describeRefreshFailure(message, StatusMessage), _statusFailure);
                         }
                         return true;
                     }
@@ -977,7 +978,7 @@ namespace Bough.App.ViewModels
                 if (completed != null)
                 {
                     string message = describeResult(completed);
-                    ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(exception)));
+                    ReportActionRefreshFailed(message, describeRefreshFailure(message, _errorLocalizer.GetDisplayMessage(exception)), new LocalizedText(exception));
                     return true;
                 }
                 Task<bool> refresh = RefreshCoreAsync();
@@ -1478,7 +1479,7 @@ namespace Bough.App.ViewModels
                 }
                 else
                 {
-                    ReportActionRefreshFailed(successMessage, _stringHelper.Format("ReferenceSwitchRefreshFailed", targetBranch, StatusMessage));
+                    ReportActionRefreshFailed(successMessage, _stringHelper.Format("ReferenceSwitchRefreshFailed", targetBranch, StatusMessage), _statusFailure);
                 }
                 return true;
             }

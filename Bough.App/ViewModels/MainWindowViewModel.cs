@@ -44,7 +44,8 @@ namespace Bough.App.ViewModels
         private string _actionResult;
         private bool _actionNeedsRefresh;
         private LocalizedText _actionResultText;
-        private LocalizedText[] _actionMessageTexts;
+        private int _actionVersion;
+        private LocalizedText[] _mainStatusErrors = Array.Empty<LocalizedText>();
         private bool _isCloseWaiting;
         private IReadOnlyList<WorkMessage> _closeWaitMessages = Array.Empty<WorkMessage>();
         private string _visibleGitSettingsStatusMessage = string.Empty;
@@ -410,11 +411,11 @@ namespace Bough.App.ViewModels
                 AddSidebarStatusMessage(messages, MainStatusMessage);
                 if (IsLocalChangesView == true)
                 {
-                    AddSidebarStatusMessage(messages, _visibleLocalChangesErrorText);
+                    AddScreenStatusMessage(messages, _visibleLocalChangesErrorText);
                 }
                 if (IsStashView == true)
                 {
-                    AddSidebarStatusMessage(messages, _visibleStashErrorText);
+                    AddScreenStatusMessage(messages, _visibleStashErrorText);
                     if (string.IsNullOrWhiteSpace(_visibleStashErrorText) == true)
                     {
                         AddSidebarStatusMessage(messages, _visibleStashStatusText);
@@ -424,7 +425,7 @@ namespace Bough.App.ViewModels
                 {
                     AddSidebarStatusMessage(messages, _visibleGitSettingsStatusMessage);
                 }
-                AddSidebarStatusMessage(messages, References.StatusMessage);
+                AddScreenStatusMessage(messages, References.StatusMessage);
                 return string.Join(Environment.NewLine, messages);
             }
         }
@@ -558,14 +559,15 @@ namespace Bough.App.ViewModels
             }
         }
 
-        private void SetStatusMessage(string message, bool showInMainWindow)
+        // The errors are the ones that the message already tells.
+        private void SetStatusMessage(string message, bool showInMainWindow, params LocalizedText[] errors)
         {
             SetProperty(ref _statusMessage, message);
             _mainStatusSource = null;
+            _mainStatusErrors = errors;
             _actionResult = null;
             _actionNeedsRefresh = false;
             _actionResultText = null;
-            _actionMessageTexts = null;
             if (showInMainWindow == true)
             {
                 if (string.IsNullOrWhiteSpace(message) == false)
@@ -585,31 +587,30 @@ namespace Bough.App.ViewModels
             StatusMessage = message;
             _mainStatusSource = null;
             _actionResult = message;
+            _actionVersion++;
         }
 
         // The action finished but the screen could not be read again, so the message asks for a refresh.
-        private void ReportActionRefreshFailure(string actionResult, string message)
+        private void ReportActionRefreshFailure(string actionResult, string message, LocalizedText error)
         {
-            StatusMessage = message;
+            if (error == null)
+            {
+                StatusMessage = message;
+            }
+            else
+            {
+                SetStatusMessage(message, true, error);
+            }
             _actionResult = actionResult;
             _actionNeedsRefresh = true;
+            _actionVersion++;
         }
 
         private void ReportTagPushResult(LocalizedText result)
         {
             ReportActionResult(result.GetText(_stringHelper));
-            KeepActionTexts(result, result);
-        }
-
-        // The original texts let a language change translate the shown result again.
-        private void KeepActionTexts(LocalizedText result, params LocalizedText[] messages)
-        {
-            if (result == null)
-            {
-                return;
-            }
+            // The original text lets a language change translate the shown result again.
             _actionResultText = result;
-            _actionMessageTexts = messages;
         }
 
         private void RefreshActionLocalization()
@@ -620,79 +621,120 @@ namespace Bough.App.ViewModels
             }
             // The source stays the same because this is not a new message for a closing window.
             _actionResult = _actionResultText.GetText(_stringHelper);
-            List<string> messages = new();
-            foreach (LocalizedText text in _actionMessageTexts)
-            {
-                AddSidebarStatusMessage(messages, text.GetText(_stringHelper));
-            }
-            _statusMessage = string.Join(Environment.NewLine, messages);
+            _statusMessage = JoinReadErrors(_mainStatusErrors, _actionResult);
             OnPropertyChanged(nameof(StatusMessage));
             MainStatusMessage = _statusMessage;
         }
 
-        // A failed read adds its error to a finished action's result instead of replacing it.
-        // The error comes first because the status area shows only two lines.
-        private void ReportReadFailure(Exception exception)
+        // The errors of one refresh share a list, so that a later error does not hide an earlier one.
+        private void ReportReadFailure(Exception exception, List<LocalizedText> refreshErrors = null)
         {
-            string message = _errorLocalizer.GetDisplayMessage(exception);
-            if (_actionResult == null)
-            {
-                StatusMessage = message;
-                return;
-            }
-            LocalizedText resultText = _actionResultText;
-            ReportActionRefreshFailure(_actionResult, message + Environment.NewLine + _actionResult);
-            KeepActionTexts(resultText, new LocalizedText(exception), resultText);
+            List<LocalizedText> errors = refreshErrors ?? new();
+            errors.Add(new LocalizedText(exception));
+            ReportReadErrors(errors);
         }
 
-        // A later refresh leaves only the action's own result, or puts its new errors in place of the old one.
-        private async Task CompleteActionRefreshAsync(GitRepository repository, Task areaLoads, IReadOnlyList<WorkMessage> previousMessages)
+        // A failed read adds its error to a finished action's result instead of replacing it.
+        private void ReportReadErrors(List<LocalizedText> errors)
         {
-            if (_actionNeedsRefresh == false)
+            string actionResult = _actionResult;
+            LocalizedText resultText = _actionResultText;
+            SetStatusMessage(JoinReadErrors(errors, actionResult), true, errors.ToArray());
+            if (actionResult == null)
             {
                 return;
             }
+            _actionResult = actionResult;
+            _actionResultText = resultText;
+            _actionNeedsRefresh = true;
+        }
+
+        // The errors come first because the status area shows only two lines.
+        private string JoinReadErrors(IReadOnlyList<LocalizedText> errors, string actionResult)
+        {
+            List<string> messages = new();
+            foreach (LocalizedText error in errors)
+            {
+                AddSidebarStatusMessage(messages, error.GetText(_stringHelper));
+            }
+            AddSidebarStatusMessage(messages, actionResult);
+            return string.Join(Environment.NewLine, messages);
+        }
+
+        // A finished refresh puts its new errors in place of the old ones, next to the last action's result.
+        private async Task CompleteRefreshAsync(GitRepository repository, Task areaLoads,
+            IReadOnlyList<WorkMessage> previousMessages, List<LocalizedText> errors)
+        {
             object source = _mainStatusSource;
+            int actionVersion = _actionVersion;
             await areaLoads;
             if (ReferenceEquals(_repository, repository) == false)
             {
                 return;
             }
-            if (ReferenceEquals(_mainStatusSource, source) == false)
+            if (_actionVersion != actionVersion)
             {
                 return;
             }
-            string actionResult = _actionResult;
-            LocalizedText resultText = _actionResultText;
-            List<string> messages = new();
-            List<LocalizedText> texts = new();
-            bool canTranslate = true;
+            int reportedCount = errors.Count;
             foreach (WorkMessage message in GetWorkMessages())
             {
                 if (previousMessages.Any(item => ReferenceEquals(item.Source, message.Source)) == true)
                 {
                     continue;
                 }
-                AddSidebarStatusMessage(messages, message.Text);
-                if (message.Source is LocalizedText text)
+                if (errors.Any(item => item.GetText(_stringHelper) == message.Text) == true)
                 {
-                    texts.Add(text);
                     continue;
                 }
-                canTranslate = false;
+                if (message.Source is LocalizedText error)
+                {
+                    errors.Add(error);
+                }
             }
-            if (messages.Count == 0)
+            if (errors.Count == 0)
             {
-                ReportActionResult(actionResult);
-                KeepActionTexts(resultText, resultText);
+                if (ReferenceEquals(_mainStatusSource, source) == true)
+                {
+                    ClearReadErrors();
+                }
                 return;
             }
-            AddSidebarStatusMessage(messages, actionResult);
-            ReportActionRefreshFailure(actionResult, string.Join(Environment.NewLine, messages));
-            if (canTranslate == true)
+            if (_actionResult != null)
             {
-                texts.Add(resultText);
-                KeepActionTexts(resultText, texts.ToArray());
+                if (errors.Count > reportedCount)
+                {
+                    ReportReadErrors(errors);
+                }
+                return;
+            }
+            if (errors.All(error => IsShownInSidebar(error.GetText(_stringHelper))) == true)
+            {
+                return;
+            }
+            if (_mainStatusSource != null)
+            {
+                if (_mainStatusErrors.Length == 0)
+                {
+                    // Another message came during the refresh.
+                    return;
+                }
+            }
+            ReportReadErrors(errors);
+        }
+
+        private void ClearReadErrors()
+        {
+            if (_actionNeedsRefresh == true)
+            {
+                LocalizedText resultText = _actionResultText;
+                ReportActionResult(_actionResult);
+                _actionResultText = resultText;
+                return;
+            }
+            if (_mainStatusErrors.Length > 0)
+            {
+                SetStatusMessage(string.Empty, false);
             }
         }
 
@@ -808,6 +850,7 @@ namespace Bough.App.ViewModels
             _isCloseWaiting = false;
             bool hasNewMessage = false;
             List<string> hiddenMessages = new();
+            List<LocalizedText> errors = new(_mainStatusErrors);
             foreach (WorkMessage message in GetWorkMessages())
             {
                 if (previous.Any(item => ReferenceEquals(item.Source, message.Source)) == true)
@@ -815,9 +858,14 @@ namespace Bough.App.ViewModels
                     continue;
                 }
                 hasNewMessage = true;
-                if (SidebarStatusText.Contains(message.Text) == false)
+                if (IsShownInSidebar(message.Text) == true)
                 {
-                    AddSidebarStatusMessage(hiddenMessages, message.Text);
+                    continue;
+                }
+                AddSidebarStatusMessage(hiddenMessages, message.Text);
+                if (message.Source is LocalizedText error)
+                {
+                    errors.Add(error);
                 }
             }
             if (hiddenMessages.Count > 0)
@@ -827,7 +875,7 @@ namespace Bough.App.ViewModels
                 {
                     hiddenMessages.Insert(0, MainStatusMessage);
                 }
-                StatusMessage = string.Join(Environment.NewLine, hiddenMessages);
+                SetStatusMessage(string.Join(Environment.NewLine, hiddenMessages), true, errors.ToArray());
             }
             NotifySidebarStatusChanged();
             return hasNewMessage;
@@ -1004,7 +1052,7 @@ namespace Bough.App.ViewModels
             RepositoryMeta = FormatRepositoryMeta(opened);
             SetStatusMessage(opened.RootPath, false);
             RepositoryList.RememberOpened(opened.RootPath);
-            _ = StartRepositoryAreaLoads(opened, request, false);
+            _ = StartRepositoryAreaLoads(opened, request, false, new List<LocalizedText>());
             _autoFetchPresenter.ContextChanged();
             try
             {
@@ -1020,7 +1068,7 @@ namespace Bough.App.ViewModels
             }
         }
 
-        private Task StartRepositoryAreaLoads(GitRepository repository, int request, bool loadHistory)
+        private Task StartRepositoryAreaLoads(GitRepository repository, int request, bool loadHistory, List<LocalizedText> errors)
         {
             if (request != _repositoryRequestVersion)
             {
@@ -1036,24 +1084,24 @@ namespace Bough.App.ViewModels
             IsReferencesLoading = true;
             IsRemoteLoading = true;
             List<Task> loads = new();
-            loads.Add(ObserveRepositoryAreaAsync(() => RefreshLocalChangesAndConflictsAsync(repository, request), request, () => IsLocalChangesLoading = false));
-            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRebaseStateAsync(repository, request), request, null));
-            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(repository, request), request, null));
-            loads.Add(ObserveRepositoryAreaAsync(References.RefreshAsync, request, () => IsReferencesLoading = false));
-            loads.Add(ObserveRepositoryAreaAsync(RemoteOperations.RefreshAsync, request, () => IsRemoteLoading = false));
-            loads.Add(ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null));
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshLocalChangesAndConflictsAsync(repository, request), request, () => IsLocalChangesLoading = false, errors));
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRebaseStateAsync(repository, request), request, null, errors));
+            loads.Add(ObserveRepositoryAreaAsync(() => RefreshRevertStateAsync(repository, request), request, null, errors));
+            loads.Add(ObserveRepositoryAreaAsync(References.RefreshAsync, request, () => IsReferencesLoading = false, errors));
+            loads.Add(ObserveRepositoryAreaAsync(RemoteOperations.RefreshAsync, request, () => IsRemoteLoading = false, errors));
+            loads.Add(ObserveRepositoryAreaAsync(() => LocalChanges.LoadStashListAsync(repository), request, null, errors));
             if (IsGitSettingsView == true)
             {
-                loads.Add(ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null));
+                loads.Add(ObserveRepositoryAreaAsync(() => GitSettings.SetRepositoryAsync(repository), request, null, errors));
             }
             if (loadHistory == true)
             {
-                loads.Add(ObserveRepositoryAreaAsync(() => LoadHistoryAsync(repository, request), request, null));
+                loads.Add(ObserveRepositoryAreaAsync(() => LoadHistoryAsync(repository, request), request, null, errors));
             }
             return Task.WhenAll(loads);
         }
 
-        internal async Task ObserveRepositoryAreaAsync(Func<Task> load, int request, Action completed)
+        internal async Task ObserveRepositoryAreaAsync(Func<Task> load, int request, Action completed, List<LocalizedText> refreshErrors = null)
         {
             GitRepository repository = _repository;
             if (request != _repositoryRequestVersion)
@@ -1074,7 +1122,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                ReportReadFailure(exception);
+                ReportReadFailure(exception, refreshErrors);
             }
             finally
             {
@@ -1272,8 +1320,9 @@ namespace Bough.App.ViewModels
                 }
             }
             List<WorkMessage> previousMessages = GetWorkMessages();
-            Task areaLoads = StartRepositoryAreaLoads(repository, request, loadHistory);
-            _ = CompleteActionRefreshAsync(repository, areaLoads, previousMessages);
+            List<LocalizedText> errors = new();
+            Task areaLoads = StartRepositoryAreaLoads(repository, request, loadHistory, errors);
+            _ = CompleteRefreshAsync(repository, areaLoads, previousMessages, errors);
         }
 
         private void OnReferenceRefreshRequired(string repositoryRoot)
@@ -2388,12 +2437,11 @@ namespace Bough.App.ViewModels
             {
                 message += Environment.NewLine + _errorLocalizer.GetDisplayMessage(result.OperationError);
             }
-            string refreshError = string.Empty;
+            LocalizedText refreshError = null;
             if (result.ReadError != null)
             {
-                refreshError = _stringHelper.Format("CommitRevertRefreshFailed",
-                    _errorLocalizer.GetDisplayMessage(result.ReadError));
-                message += Environment.NewLine + refreshError;
+                refreshError = new LocalizedText("CommitRevertRefreshFailed", new LocalizedText(result.ReadError));
+                message += Environment.NewLine + refreshError.GetText(_stringHelper);
             }
             if (result.Outcome == GitRevertOutcome.Paused)
             {
@@ -2407,7 +2455,7 @@ namespace Bough.App.ViewModels
             }
             if (result.ReadError != null)
             {
-                ReportActionRefreshFailure(actionResult, refreshError + Environment.NewLine + actionResult);
+                ReportActionRefreshFailure(actionResult, refreshError.GetText(_stringHelper) + Environment.NewLine + actionResult, refreshError);
                 return;
             }
             ReportActionResult(message);
@@ -2710,14 +2758,39 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(HasSidebarStatus));
         }
 
+        private bool IsToldByMainStatus(string message)
+        {
+            return _mainStatusErrors.Any(error => error.Includes(message, _stringHelper));
+        }
+
+        // The main message can already tell the error that a screen also reports by itself.
+        private void AddScreenStatusMessage(List<string> messages, string message)
+        {
+            if (IsToldByMainStatus(message) == true)
+            {
+                return;
+            }
+            AddSidebarStatusMessage(messages, message);
+        }
+
+        // Only whole lines count, because the words of one error can be a part of another error.
+        private bool IsShownInSidebar(string message)
+        {
+            if (IsToldByMainStatus(message) == true)
+            {
+                return true;
+            }
+            string shown = Environment.NewLine + SidebarStatusText + Environment.NewLine;
+            return shown.Contains(Environment.NewLine + message + Environment.NewLine);
+        }
+
         private static void AddSidebarStatusMessage(List<string> messages, string message)
         {
             if (string.IsNullOrWhiteSpace(message))
             {
                 return;
             }
-            // The main message can already hold the error of a screen that also reports it by itself.
-            if (messages.Any(item => item.Contains(message)) == true)
+            if (messages.Contains(message))
             {
                 return;
             }
