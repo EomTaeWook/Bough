@@ -48,6 +48,7 @@ namespace Bough.App.ViewModels
         private GitExecutableActionResult _gitPathResult;
         private GitSettingsDisplayResult _displayResult;
         private GitSettingsDisplayResult _statusResult;
+        private bool _isStatusDismissed;
         private string _accountStatusText = string.Empty;
         private string _appearanceStatus = string.Empty;
         private string _languageStatus = string.Empty;
@@ -419,6 +420,7 @@ namespace Bough.App.ViewModels
                 if (value != null)
                 {
                     _statusResult = null;
+                    _isStatusDismissed = false;
                 }
                 SetProperty(ref _gitPathResult, value);
             }
@@ -435,6 +437,7 @@ namespace Bough.App.ViewModels
                 else if (value.Target == GitSettingsDisplayTarget.Status)
                 {
                     _statusResult = value;
+                    _isStatusDismissed = false;
                 }
                 SetProperty(ref _displayResult, value);
             }
@@ -493,7 +496,12 @@ namespace Bough.App.ViewModels
             }
         }
 
-        internal void DismissStatusMessage() { StatusMessage = string.Empty; }
+        // The view shows the kept results again in another language or when it opens, but only a new one after the user closed them.
+        internal void DismissStatusMessage()
+        {
+            _isStatusDismissed = true;
+            StatusMessage = string.Empty;
+        }
 
         internal StringHelper Strings { get { return _stringHelper; } }
         internal GitErrorLocalizer Errors { get { return _errorLocalizer; } }
@@ -501,6 +509,10 @@ namespace Bough.App.ViewModels
         public void SetGitPathStatusMessage(GitExecutableActionResult result, string message)
         {
             if (ReferenceEquals(GitPathResult, result) == false)
+            {
+                return;
+            }
+            if (_isStatusDismissed == true)
             {
                 return;
             }
@@ -513,6 +525,10 @@ namespace Bough.App.ViewModels
             if (result.Target == GitSettingsDisplayTarget.Status)
             {
                 if (ReferenceEquals(StatusResult, result) == false)
+                {
+                    return;
+                }
+                if (_isStatusDismissed == true)
                 {
                     return;
                 }

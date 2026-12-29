@@ -31,8 +31,9 @@ namespace Bough.Core.Git
                 throw new GitException("StashTargetsUnavailable", null, Array.Empty<object>());
             }
 
-            GitWorktreeFile[] expected = expectedFiles.Where(file => includeUntracked || file.IsUntracked == false).ToArray();
-            GitWorktreeFile[] current = currentFiles.Where(file => includeUntracked || file.IsUntracked == false).ToArray();
+            // Submodules stay as they are, so a change in one of them does not matter to the stash.
+            GitWorktreeFile[] expected = expectedFiles.Where(file => file.IsSubmodule == false && (includeUntracked || file.IsUntracked == false)).ToArray();
+            GitWorktreeFile[] current = currentFiles.Where(file => file.IsSubmodule == false && (includeUntracked || file.IsUntracked == false)).ToArray();
             if (expected.Length != current.Length)
             {
                 throw new GitException("StashTargetsChanged", null, Array.Empty<object>());
@@ -88,14 +89,15 @@ namespace Bough.Core.Git
         public async Task<GitStashPreview> GetPreviewAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
         {
             await VerifySelectedAsync(repository, entry, cancellationToken);
-            string[] files = await ReadFilesAsync(repository, entry, "--include-untracked", cancellationToken);
+            string[] files = await ReadFilesAsync(repository, entry, new string[] { "--include-untracked" }, cancellationToken);
             GitCommandResult diffResult = await _runner.RunAsync(repository.RootPath, new string[] { "-c", "core.quotepath=false", "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash }, false, cancellationToken);
             return new GitStashPreview(files, diffResult.Output);
         }
 
-        private async Task<string[]> ReadFilesAsync(GitRepository repository, GitStashEntry entry, string option, CancellationToken cancellationToken)
+        private async Task<string[]> ReadFilesAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> options, CancellationToken cancellationToken)
         {
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "stash", "show", option, "--name-only", "-z", entry.CommitHash }, false, cancellationToken);
+            string[] arguments = ["stash", "show", .. options, "--name-only", "-z", entry.CommitHash];
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, arguments, false, cancellationToken);
             string[] parts = result.Output.Split('\0');
             if (parts[parts.Length - 1].Length != 0)
             {
@@ -186,7 +188,7 @@ namespace Bough.Core.Git
         {
             ArgumentNullException.ThrowIfNull(entry);
             Task<GitWorktreeStatus> statusRead = _workingTreeService.GetStatusAsync(repository, cancellationToken);
-            Task<string[]> newFilesRead = ReadFilesAsync(repository, entry, "--only-untracked", cancellationToken);
+            Task<string[]> newFilesRead = ReadFilesAsync(repository, entry, new string[] { "--only-untracked" }, cancellationToken);
             await Task.WhenAll(statusRead, newFilesRead);
             GitWorktreeStatus before = await statusRead;
             string[] newFiles = await newFilesRead;
@@ -195,11 +197,11 @@ namespace Bough.Core.Git
                 throw new GitException("StashApplyResolveConflictsFirst", null, entry.Name);
             }
 
-            // Git restores the other changes first and only then stops at a new file that already exists.
-            string[] existingFiles = newFiles.Where(path => File.Exists(Path.Combine(repository.RootPath, path))).ToArray();
-            if (existingFiles.Length > 0)
+            // Git restores the other changes first and only then stops at a new file whose place is taken.
+            string[] occupiedPaths = await FindOccupiedPathsAsync(repository, entry, newFiles, cancellationToken);
+            if (occupiedPaths.Length > 0)
             {
-                throw new GitException("StashApplyFileExists", null, entry.Name, FormatFiles(existingFiles));
+                throw new GitException("StashApplyFileExists", null, entry.Name, FormatFiles(occupiedPaths));
             }
 
             await VerifySelectedAsync(repository, entry, cancellationToken);
@@ -212,6 +214,68 @@ namespace Bough.Core.Git
                 Exception reason = await FindRestoreFailureAsync(repository, entry, before, exception);
                 throw GitStashMutationException.FromError(reason, true, stashesMayHaveChanged);
             }
+        }
+
+        private async Task<string[]> FindOccupiedPathsAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> newFiles, CancellationToken cancellationToken)
+        {
+            string[] occupiedPaths = newFiles.Select(path => FindOccupiedPath(repository.RootPath, path)).Where(path => path != null).Distinct().ToArray();
+            if (occupiedPaths.Length == 0)
+            {
+                return occupiedPaths;
+            }
+
+            // The stash can also hold the removal of the file or the folder that its new file replaced.
+            string[] removedFiles = await ReadFilesAsync(repository, entry, new string[] { "--no-renames", "--diff-filter=D" }, cancellationToken);
+            StringComparer comparer = StringComparer.Ordinal;
+            if (OperatingSystem.IsWindows() == true)
+            {
+                comparer = StringComparer.OrdinalIgnoreCase;
+            }
+            HashSet<string> removedPaths = new(removedFiles, comparer);
+            return occupiedPaths.Where(path => IsRemovedByStash(repository.RootPath, path, removedPaths) == false).ToArray();
+        }
+
+        // A file in the place of a parent folder blocks the new file too. The path of a folder ends with a slash.
+        private static string FindOccupiedPath(string rootPath, string path)
+        {
+            for (int separator = path.IndexOf('/'); separator >= 0; separator = path.IndexOf('/', separator + 1))
+            {
+                string parent = path.Substring(0, separator);
+                if (File.Exists(Path.Combine(rootPath, parent)) == true)
+                {
+                    return parent;
+                }
+            }
+
+            string fullPath = Path.Combine(rootPath, path);
+            if (File.Exists(fullPath) == true)
+            {
+                return path;
+            }
+            if (Directory.Exists(fullPath) == true)
+            {
+                return $"{path}/";
+            }
+            return null;
+        }
+
+        private static bool IsRemovedByStash(string rootPath, string path, HashSet<string> removedPaths)
+        {
+            if (path.EndsWith('/') == false)
+            {
+                return removedPaths.Contains(path);
+            }
+
+            bool hasFiles = false;
+            foreach (string file in Directory.EnumerateFiles(Path.Combine(rootPath, path), "*", SearchOption.AllDirectories))
+            {
+                hasFiles = true;
+                if (removedPaths.Contains(Path.GetRelativePath(rootPath, file).Replace(Path.DirectorySeparatorChar, '/')) == false)
+                {
+                    return false;
+                }
+            }
+            return hasFiles;
         }
 
         // Git tells a conflict only in its normal output, so the state of the files explains why the command failed.
@@ -240,7 +304,7 @@ namespace Bough.Core.Git
                         changedFiles.Add(file.OriginalPath);
                     }
                 }
-                string[] stashedFiles = await ReadFilesAsync(repository, entry, "--no-renames", CancellationToken.None);
+                string[] stashedFiles = await ReadFilesAsync(repository, entry, new string[] { "--no-renames" }, CancellationToken.None);
                 string[] overlaps = stashedFiles.Where(changedFiles.Contains).ToArray();
                 if (overlaps.Length > 0)
                 {

@@ -7520,8 +7520,8 @@
   {
     "Id": 3354,
     "Name": "StashApplyFileExists",
-    "Kor": "{0}에 든 새 파일과 이름이 같은 파일이 이미 있어서 적용하지 않았습니다. 그 파일을 옮기거나 지운 뒤 다시 시도하세요. 이미 있는 파일: {1}",
-    "Eng": "{0} was not applied because files with the same names as its new files already exist. Move or delete them, then try again. Existing files: {1}"
+    "Kor": "{0}에 든 새 파일이 들어갈 자리에 파일이나 폴더가 이미 있어서 적용하지 않았습니다. 옮기거나 지운 뒤 다시 시도하세요. 이미 있는 항목: {1}",
+    "Eng": "{0} was not applied because a file or folder already exists where its new files belong. Move or delete it, then try again. Already there: {1}"
   },
   {
     "Id": 3355,

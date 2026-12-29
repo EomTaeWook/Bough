@@ -24,6 +24,8 @@ namespace Bough.App.ViewModels
         {
             StatusText = text.GetText(_stringHelper);
             _statusTextLocalization = text;
+            // The same result can come twice in a row, and the second one has to be shown too.
+            OnPropertyChanged(nameof(StatusText));
         }
 
         private void SetLocalizedErrorText(LocalizedText text)
@@ -470,11 +472,45 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            if (_mutationErrors.Any(error => _conflictErrorCodes.Contains(error.ErrorCode)) == false)
+            if (GetConflictErrors().Length == 0)
             {
                 return;
             }
             ErrorText = string.Empty;
+        }
+
+        private LocalizedText[] GetConflictErrors()
+        {
+            return _mutationErrors.Where(error => _conflictErrorCodes.Contains(error.ErrorCode)).ToArray();
+        }
+
+        // A read does not resolve a conflict, so only the other errors end when it starts.
+        private void ClearErrorBeforeRead()
+        {
+            LocalizedText[] conflictErrors = GetConflictErrors();
+            if (conflictErrors.Length == 0)
+            {
+                ErrorText = string.Empty;
+                return;
+            }
+            if (conflictErrors.Length < _mutationErrors.Count)
+            {
+                SetMutationErrors(conflictErrors);
+                return;
+            }
+            // The main window empties the message when the screen changes.
+            OnPropertyChanged(nameof(ErrorText));
+        }
+
+        private void ApplyReadError(Exception exception)
+        {
+            LocalizedText[] conflictErrors = GetConflictErrors();
+            if (conflictErrors.Length == 0)
+            {
+                SetLocalizedErrorText(new LocalizedText(exception));
+                return;
+            }
+            SetMutationErrors([.. conflictErrors, new LocalizedText(exception)]);
         }
 
         public void BindRepository(GitRepository repository)
@@ -523,7 +559,7 @@ namespace Bough.App.ViewModels
             GitRepository boundRepository = _repository;
             _previewPresenter.Invalidate();
             IsBusy = true;
-            ErrorText = string.Empty;
+            ClearErrorBeforeRead();
             try
             {
                 IReadOnlyList<GitStashEntry> entries = await TakeListRequest(repository);
@@ -564,7 +600,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                SetLocalizedErrorText(new LocalizedText(exception));
+                ApplyReadError(exception);
             }
             finally
             {
@@ -600,7 +636,7 @@ namespace Bough.App.ViewModels
 
         internal void ApplyPreviewError(Exception exception)
         {
-            SetLocalizedErrorText(new LocalizedText(exception));
+            ApplyReadError(exception);
         }
 
         private void UpdateTargets()

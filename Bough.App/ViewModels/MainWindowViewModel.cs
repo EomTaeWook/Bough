@@ -1845,7 +1845,7 @@ namespace Bough.App.ViewModels
                 {
                     completionMessage = new LocalizedText("PushAfterCommitNotStarted");
                 }
-                SetStatusMessage(LocalizedText.Lines(completionMessage, new LocalizedText(exception)), true);
+                ReportActionRefreshFailure(completionMessage, LocalizedText.Lines(completionMessage, new LocalizedText(exception)));
                 return;
             }
             await PushAfterCommitAsync(repositoryRoot, request, commitHash);
