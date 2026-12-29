@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.29 정식 릴리스 게시 완료
+
+- 게시일 2026-12-29 (KST)
+- 태그 및 배포 소스 `00595e699643df34d1123f7fb8ba7de58ed25678`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.29)
+- [Bough-v1.0.29-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.29/Bough-v1.0.29-win-x64.exe) · 104479797바이트 · GitHub digest `sha256:16f144c4bede7ec44b4a2256ce28e07504bcb7c09e8fd9ce712397073704bffd`
+- [Bough-v1.0.29-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.29/Bough-v1.0.29-osx-arm64.app.zip) · 44789286바이트 · GitHub digest `sha256:e32adefc7f5144cb6d2b22f8672ecae1fe7514ef9175906eeac1ac67a0e78fdc`
+- [Bough-v1.0.29-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.29/Bough-v1.0.29-osx-x64.app.zip) · 46801554바이트 · GitHub digest `sha256:ddd7e57abf9b76de68e3f3f49ae9b7edae729a7d0c9afe34c1fabe556a51bf33`
+
+브랜치·커밋 전환, Pull(빠른 전진·Merge·Rebase), 커밋 되돌리기가 Git에 등록되지 않은 내 파일을 덮어쓰거나 지우게 되면 실행하지 않고 이름을 알린다. 심볼릭 링크와 정션은 링크 자체를 보호하며 Stash 적용에도 같은 기준을 쓴다. 덮어쓸 파일을 확인하지 못하면 Pull을 진행하지 않는다. 대소문자만 바꾼 이름 변경을 보관한 Stash를 적용해도 두 이름이 함께 등록되지 않고, 이전 이름의 정리만 실패하면 적용 실패와 구분해 알린다. Stash 적용 전 확인은 화면 스레드 밖에서 실행한다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 이전 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.28 정식 릴리스 게시 완료
 
 - 게시일 2026-12-29 (KST)
