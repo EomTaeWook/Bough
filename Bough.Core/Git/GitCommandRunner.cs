@@ -141,6 +141,7 @@ namespace Bough.Core.Git
                 throw new GitException(GitException.ProcessStartFailedCode, exception, executablePath);
             }
 
+            using GitProcessGroup processGroup = new(process);
             try
             {
                 processStarted?.Invoke();
@@ -192,14 +193,7 @@ namespace Bough.Core.Git
             {
                 if (process.HasExited == false)
                 {
-                    try
-                    {
-                        process.Kill(true);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                    }
-                    await process.WaitForExitAsync(CancellationToken.None);
+                    await processGroup.StopAsync();
                 }
             }
         }
@@ -290,6 +284,7 @@ namespace Bough.Core.Git
                 throw new GitException(GitException.ProcessStartFailedCode, exception, startInfo.FileName);
             }
 
+            using GitProcessGroup processGroup = new(process);
             Task<string> standardErrorTask = null;
             bool operationFailed = false;
             try
@@ -334,14 +329,7 @@ namespace Bough.Core.Git
                 {
                     if (process.HasExited == false)
                     {
-                        try
-                        {
-                            process.Kill(true);
-                        }
-                        catch (InvalidOperationException)
-                        {
-                        }
-                        await process.WaitForExitAsync(CancellationToken.None);
+                        await processGroup.StopAsync();
                     }
                 }
                 finally

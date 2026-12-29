@@ -39,6 +39,8 @@ Bough는 .NET 10·Avalonia 12.1.4 기반 데스크톱 Git 클라이언트다. AX
 
 `GitCommandRunner`는 Transient, `GitRepositoryService`, 공통 `GitOperationQueue`와 `Composition/MainWindowChildren`은 Singleton으로 구성된다. `MainWindowChildren`이 메인 화면의 자식 ViewModel 의존성을 모은다. `Persistence/RepositoryListStore`의 명시 Singleton 등록도 유지한다. `RemoteOperationsViewModel`은 Transient이며, 원격 실행 창에는 `Func<RemoteOperationsViewModel>`로 별도 세션을 생성한다. 개별 View가 두 번째 서비스 컨테이너나 공통 작업 큐를 만들지 않는다.
 
+`GitCommandRunner`는 Git을 시작한 직후 `GitProcessGroup`으로 묶는다. Windows에서는 Job Object를 사용해 Git이 시작한 프로그램까지 한 묶음으로 관리하고, 취소·출력 제한으로 끝낼 때 모두 한꺼번에 종료한 뒤 남은 것이 없는지 최대 5초 확인한다. 하나씩 종료하면 막 시작하던 `git`·`sh`가 초기화에 실패해 Windows 오류 창(0xc0000142)이 뜨기 때문이다. 이어서 프로세스 트리를 종료하는 기존 방식을 실행해 묶음을 만들지 못한 경우와 다른 OS를 처리한다. Git이 정상으로 끝나면 묶음만 닫고, Git이 일부러 남겨 둔 백그라운드 프로그램은 종료하지 않는다.
+
 ## 저장소·화면 조정
 
 - `RepositoryListViewModel`과 `RepositoryListStore`가 등록 목록·활성 항목·마지막 저장소와 저장을 관리한다. 내부 모델은 부모 경로별 그룹을 유지하지만 상단 드롭다운에는 저장소 이름만 표시한다. 부모 폴더 이름을 별도 제목으로 표시하지 않고 전체 경로는 항목 툴팁으로 제공한다.
