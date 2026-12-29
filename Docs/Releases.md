@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.28 정식 릴리스 게시 완료
+
+- 게시일 2026-12-29 (KST)
+- 태그 및 배포 소스 `fd3cc2cd5cebc62e3d5889189589c8f5665dfcb5`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.28)
+- [Bough-v1.0.28-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.28/Bough-v1.0.28-win-x64.exe) · 104451125바이트 · GitHub digest `sha256:77c0f2234c397a7d5adc6f8d7c2c0fec460c7f2dd1185efa41ee47b22ecee8bb`
+- [Bough-v1.0.28-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.28/Bough-v1.0.28-osx-arm64.app.zip) · 44772519바이트 · GitHub digest `sha256:3c7c51476960261467f2d130be691a82a39676ac58f81457b2e620f51fde77be`
+- [Bough-v1.0.28-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.28/Bough-v1.0.28-osx-x64.app.zip) · 46790440바이트 · GitHub digest `sha256:6422c07b812da21dc24c73c2df0da854a0d8c25d137dbecccd9fbb619bff17ed`
+
+Stash가 만들 파일의 자리에 무시된 파일이나 그런 파일이 든 폴더가 있으면 덮어쓰지 않도록 적용을 시작하지 않고 이름을 알린다. 대소문자만 다른 경로도 저장소 설정에 따라 같은 파일로 본다. 새 파일이 든 Stash가 수정 중인 파일과 겹치거나 Stash가 지우는 파일의 자리에 다른 파일이 있으면 일부만 적용되지 않도록 시작하지 않는다. 충돌을 해결한 뒤에도 Stash 목록·미리보기 읽기 오류는 남긴다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 이전 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.27 정식 릴리스 게시 완료
 
 - 게시일 2026-12-29 (KST)
