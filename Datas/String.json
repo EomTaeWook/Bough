@@ -7546,5 +7546,11 @@
     "Name": "StashUntrackedNotIncluded",
     "Kor": "미추적 파일 {0}개는 보관하지 않습니다. 함께 보관하려면 '미추적 파일 포함'을 선택하세요.",
     "Eng": "{0} untracked files will not be stashed. Select 'Include untracked files' to stash them too."
+  },
+  {
+    "Id": 3359,
+    "Name": "StashApplyCaseDiffers",
+    "Kor": "{0}에 든 새 파일과 대소문자만 다른 이름이 이미 Git에 등록되어 있어서 적용하지 않았습니다. 그 파일의 이름을 바꾸거나 삭제해 커밋한 뒤 다시 시도하세요. 등록된 파일: {1}",
+    "Eng": "{0} was not applied because Git already tracks a file whose name differs only in case from one of its new files. Rename or delete that file, commit, then try again. Tracked file: {1}"
   }
 ]
