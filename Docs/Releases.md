@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.27 정식 릴리스 게시 완료
+
+- 게시일 2026-12-29 (KST)
+- 태그 및 배포 소스 `d7c5049ac7c8d36cc0bf3f3daf5f8a124c35b986`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.27)
+- [Bough-v1.0.27-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.27/Bough-v1.0.27-win-x64.exe) · 104442933바이트 · GitHub digest `sha256:befce432fde71b7779687da80003587bf79835220e5184c10681c1800d27d171`
+- [Bough-v1.0.27-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.27/Bough-v1.0.27-osx-arm64.app.zip) · 44768758바이트 · GitHub digest `sha256:c1c47729b567aac292fba998631c3b5590cad6fac6e50e88296594ed63b28362`
+- [Bough-v1.0.27-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.27/Bough-v1.0.27-osx-x64.app.zip) · 46786445바이트 · GitHub digest `sha256:63737f07ff2b4136fc1c9b335434b18a5390ba9e815ac8ca8bf594a159ae1fa0`
+
+왼쪽 하단 메시지를 자르지 않고 모두 표시하고 오류를 배경색과 닫기 버튼으로 구분한다. 닫으면 오류만 지우고 작업 결과는 남긴다. 다른 작업 폴더에서 열린 브랜치로 전환하지 못한 이유와 그 경로를 알린다. 서브모듈이 바뀐 저장소에서도 나머지 변경을 보관하고, 보관된 것이 없으면 실패로 알린다. Stash 적용이 충돌·겹치는 변경·새 파일 자리의 기존 파일이나 폴더 때문에 끝나지 않으면 이유와 항목 이름을 알리며, 새 파일 자리가 비어 있지 않으면 일부만 적용되지 않도록 시작하지 않는다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 이전 소스의 Windows 개발 빌드에서 위 문제를 재현하고, 이 버전 소스의 개발 빌드에서 해결된 것과 기존 동작을 확인했다. 배포 파일 실행·macOS 실행·업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.26 정식 릴리스 게시 완료
 
 - 게시일 2026-12-28 (KST)
