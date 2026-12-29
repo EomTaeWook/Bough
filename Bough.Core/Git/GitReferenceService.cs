@@ -25,11 +25,13 @@ namespace Bough.Core.Git
         private static readonly string[] _renameTagTransactionArguments = new string[] { "update-ref", "--no-deref", "--stdin" };
         private readonly GitCommandRunner _runner;
         private readonly GitRepositoryService _repositoryService;
+        private readonly GitOwnFileService _ownFileService;
 
-        public GitReferenceService(GitCommandRunner runner, GitRepositoryService repositoryService)
+        public GitReferenceService(GitCommandRunner runner, GitRepositoryService repositoryService, GitOwnFileService ownFileService)
         {
             _runner = runner;
             _repositoryService = repositoryService;
+            _ownFileService = ownFileService;
         }
 
         public async Task<string> GetSubmoduleRepositoryPathAsync(GitRepository parentRepository, string submodulePath, CancellationToken cancellationToken = default)
@@ -261,7 +263,7 @@ namespace Bough.Core.Git
             }
             try
             {
-                await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--no-guess", branchName }, false, cancellationToken);
+                await _ownFileService.SwitchAsync(repository, new string[] { "--no-guess", branchName }, cancellationToken);
             }
             catch (GitException exception)
             {
@@ -490,7 +492,7 @@ namespace Bough.Core.Git
                 throw new GitException("ReferenceStartCommitNotFound", null, point);
             }
 
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", "-c", branchName, commitResult.Output.Trim() }, false, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, commitResult.Output.Trim() }, cancellationToken);
             GitRepository updated = await ReadCreatedBranchRepositoryAsync(repository.RootPath, cancellationToken);
             if (updated.CurrentBranch != branchName)
             {
@@ -511,7 +513,7 @@ namespace Bough.Core.Git
                 throw new GitException("ReferenceBranchNameRejected", null, localName, checkResult.Error.Trim());
             }
 
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--track", "-c", localName, remoteBranch.FullName }, false, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, remoteBranch.FullName }, cancellationToken);
             return await ReadCreatedBranchRepositoryAsync(repository.RootPath, cancellationToken);
         }
 

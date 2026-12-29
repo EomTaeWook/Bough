@@ -7552,5 +7552,29 @@
     "Name": "StashApplyCaseDiffers",
     "Kor": "{0}에 든 새 파일과 대소문자만 다른 이름이 이미 Git에 등록되어 있어서 적용하지 않았습니다. 그 파일의 이름을 바꾸거나 삭제해 커밋한 뒤 다시 시도하세요. 등록된 파일: {1}",
     "Eng": "{0} was not applied because Git already tracks a file whose name differs only in case from one of its new files. Rename or delete that file, commit, then try again. Tracked file: {1}"
+  },
+  {
+    "Id": 3360,
+    "Name": "ReferenceSwitchFileExists",
+    "Kor": "전환하면 Git에 등록되지 않은 파일을 덮어쓰게 되어 전환하지 않았습니다. 옮기거나 지운 뒤 다시 시도하세요. 덮어쓰게 되는 항목: {0}",
+    "Eng": "Nothing was switched because it would overwrite files that Git does not track. Move or delete them, then try again. Would be overwritten: {0}"
+  },
+  {
+    "Id": 3361,
+    "Name": "RemotePullFileExists",
+    "Kor": "Pull하면 Git에 등록되지 않은 파일을 덮어쓰거나 지우게 되어 받은 커밋을 적용하지 않았습니다. 옮기거나 지운 뒤 다시 Pull하세요. 바뀌게 되는 항목: {0}",
+    "Eng": "The received commits were not applied because the pull would overwrite or delete files that Git does not track. Move or delete them, then pull again. Would be changed: {0}"
+  },
+  {
+    "Id": 3362,
+    "Name": "CommitRevertFileExists",
+    "Kor": "이 커밋을 되돌리면 Git에 등록되지 않은 파일을 덮어쓰게 되어 되돌리지 않았습니다. 옮기거나 지운 뒤 다시 시도하세요. 덮어쓰게 되는 항목: {0}",
+    "Eng": "The commit was not reverted because it would overwrite files that Git does not track. Move or delete them, then try again. Would be overwritten: {0}"
+  },
+  {
+    "Id": 3363,
+    "Name": "StashOldNameRemains",
+    "Kor": "{0}의 파일은 적용했지만 바꾸기 전의 파일 이름이 Git에 함께 남았습니다. 커밋하기 전에 터미널에서 git rm --cached 명령으로 지우세요. 남은 이름: {1}",
+    "Eng": "The files of {0} were applied, but Git still has their names from before the rename. Before you commit, remove them in a terminal with git rm --cached. Names left: {1}"
   }
 ]

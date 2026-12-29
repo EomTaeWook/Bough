@@ -13,15 +13,17 @@ namespace Bough.Core.Git
 {
     public class GitStashService
     {
-        private const int _maximumNamedFiles = 5;
+        private const string _conflictCode = "StashApplyConflict";
         private static readonly string[] _listArguments = new string[] { "stash", "list", "--format=%gd%x00%H%x00%gs%x00%aI" };
         private readonly GitCommandRunner _runner;
         private readonly GitWorkingTreeService _workingTreeService;
+        private readonly GitOwnFileService _ownFileService;
 
-        public GitStashService(GitCommandRunner runner, GitWorkingTreeService workingTreeService)
+        public GitStashService(GitCommandRunner runner, GitWorkingTreeService workingTreeService, GitOwnFileService ownFileService)
         {
             _runner = runner;
             _workingTreeService = workingTreeService;
+            _ownFileService = ownFileService;
         }
 
         public void ValidateSaveSelection(IReadOnlyList<GitWorktreeFile> expectedFiles, IReadOnlyList<GitWorktreeFile> currentFiles, bool includeUntracked)
@@ -174,25 +176,26 @@ namespace Bough.Core.Git
             return new GitStashSaveResult(after[0], after);
         }
 
+        // Returns what went wrong after the stash was applied, or null.
         // The checks go through every tracked path and the files on the disk, so they do not run on the calling thread.
-        public Task ApplyAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        public Task<GitException> ApplyAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
         {
             return Task.Run(() => RestoreAsync(repository, entry, "apply", false, cancellationToken), cancellationToken);
         }
 
-        public Task PopAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        public Task<GitException> PopAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
         {
             return Task.Run(() => RestoreAsync(repository, entry, "pop", true, cancellationToken), cancellationToken);
         }
 
-        private async Task RestoreAsync(GitRepository repository, GitStashEntry entry, string command, bool stashesMayHaveChanged, CancellationToken cancellationToken)
+        private async Task<GitException> RestoreAsync(GitRepository repository, GitStashEntry entry, string command, bool stashesMayHaveChanged, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(entry);
             Task<GitWorktreeStatus> statusRead = _workingTreeService.GetStatusAsync(repository, cancellationToken);
             Task<string[]> newFilesRead = ReadFilesAsync(repository, entry, new string[] { "--only-untracked" }, cancellationToken);
             Task<string[]> writtenFilesRead = ReadFilesAsync(repository, entry, new string[] { "--no-renames", "--diff-filter=d", "--ignore-submodules=all" }, cancellationToken);
             Task<string[]> indexFilesRead = ReadIndexFilesAsync(repository, cancellationToken);
-            Task<StringComparer> pathComparerRead = ReadPathComparerAsync(repository, cancellationToken);
+            Task<StringComparer> pathComparerRead = _ownFileService.ReadPathComparerAsync(repository, cancellationToken);
             await Task.WhenAll(statusRead, newFilesRead, writtenFilesRead, indexFilesRead, pathComparerRead);
             GitWorktreeStatus before = await statusRead;
             string[] newFiles = await newFilesRead;
@@ -208,18 +211,18 @@ namespace Bough.Core.Git
             string[] occupiedPaths = await FindOccupiedPathsAsync(repository, entry, newFiles, indexFiles, pathComparer, cancellationToken);
             string[] indexPaths = indexFiles.Select(file => file.Substring(file.IndexOf('\t') + 1)).ToArray();
             HashSet<string> trackedPaths = new(indexPaths, pathComparer);
-            string[] ownPaths = FindOwnPaths(repository.RootPath, writtenFiles, trackedPaths);
+            string[] ownPaths = GitOwnFileService.FindOwnPaths(repository.RootPath, writtenFiles, trackedPaths);
             string[] blockedPaths = occupiedPaths.Concat(ownPaths).Distinct().ToArray();
             if (blockedPaths.Length > 0)
             {
-                throw new GitException("StashApplyFileExists", null, entry.Name, FormatFiles(blockedPaths));
+                throw new GitException("StashApplyFileExists", null, entry.Name, GitOwnFileService.FormatFiles(blockedPaths));
             }
 
             // Git restores the new files even after it refused the other changes.
             string[] refusedPaths = await FindRefusedPathsAsync(repository, entry, before, newFiles, pathComparer, cancellationToken);
             if (refusedPaths.Length > 0)
             {
-                throw new GitException("StashApplyOverlapsChanges", null, entry.Name, FormatFiles(refusedPaths));
+                throw new GitException("StashApplyOverlapsChanges", null, entry.Name, GitOwnFileService.FormatFiles(refusedPaths));
             }
 
             string[] oldNames = await FindOldNamesAsync(repository, entry, writtenFiles, indexFiles, indexPaths, trackedPaths, cancellationToken);
@@ -227,13 +230,20 @@ namespace Bough.Core.Git
             try
             {
                 await _runner.RunAsync(repository.RootPath, new string[] { "stash", command, entry.Name }, false, cancellationToken);
-                await RemoveOldNamesAsync(repository, oldNames);
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                Exception reason = await FindRestoreFailureAsync(repository, entry, before, oldNames, pathComparer, exception);
-                throw GitStashMutationException.FromError(reason, true, stashesMayHaveChanged);
+                Exception reason = await FindRestoreFailureAsync(repository, entry, before, pathComparer, exception);
+                GitStashMutationException failure = GitStashMutationException.FromError(reason, true, stashesMayHaveChanged);
+                if (failure.ErrorCode == _conflictCode)
+                {
+                    // Git applied the files that have no conflict.
+                    failure.CleanupError = await RemoveOldNamesAsync(repository, entry, oldNames, pathComparer);
+                }
+                throw failure;
             }
+
+            return await RemoveOldNamesAsync(repository, entry, oldNames, pathComparer);
         }
 
         // Each file is "<mode> <hash> <stage><tab><path>".
@@ -243,21 +253,9 @@ namespace Bough.Core.Git
             return result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         }
 
-        // Git keeps in this setting whether the file system of the repository tells upper and lower case apart.
-        private async Task<StringComparer> ReadPathComparerAsync(GitRepository repository, CancellationToken cancellationToken)
-        {
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "config", "--type=bool", "--default=false", "--get", "core.ignorecase" }, false, cancellationToken);
-            if (result.Output.Trim() == "true")
-            {
-                return StringComparer.OrdinalIgnoreCase;
-            }
-
-            return StringComparer.Ordinal;
-        }
-
         private async Task<string[]> FindOccupiedPathsAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> newFiles, IReadOnlyList<string> indexFiles, StringComparer pathComparer, CancellationToken cancellationToken)
         {
-            string[] occupiedPaths = newFiles.Select(path => FindOccupiedPath(repository.RootPath, path)).Where(path => path != null).Distinct().ToArray();
+            string[] occupiedPaths = newFiles.Select(path => GitOwnFileService.FindOccupiedPath(repository.RootPath, path)).Where(path => path != null).Distinct().ToArray();
             if (occupiedPaths.Length == 0)
             {
                 return occupiedPaths;
@@ -300,30 +298,6 @@ namespace Bough.Core.Git
             return removedPaths;
         }
 
-        // A file in the place of a parent folder blocks the new file too. The path of a folder ends with a slash.
-        private static string FindOccupiedPath(string rootPath, string path)
-        {
-            for (int separator = path.IndexOf('/'); separator >= 0; separator = path.IndexOf('/', separator + 1))
-            {
-                string parent = path.Substring(0, separator);
-                if (File.Exists(Path.Combine(rootPath, parent)) == true)
-                {
-                    return parent;
-                }
-            }
-
-            string fullPath = Path.Combine(rootPath, path);
-            if (File.Exists(fullPath) == true)
-            {
-                return path;
-            }
-            if (Directory.Exists(fullPath) == true)
-            {
-                return $"{path}/";
-            }
-            return null;
-        }
-
         // Git keeps a folder that holds another file or an empty folder.
         private static bool IsRemovedByStash(string rootPath, string path, HashSet<string> removedPaths)
         {
@@ -332,7 +306,7 @@ namespace Bough.Core.Git
                 return removedPaths.Contains(path);
             }
 
-            if (EnumerateFiles(rootPath, path).All(removedPaths.Contains) == false)
+            if (GitOwnFileService.EnumerateFiles(rootPath, path).All(removedPaths.Contains) == false)
             {
                 return false;
             }
@@ -340,29 +314,6 @@ namespace Bough.Core.Git
             string folder = Path.Combine(rootPath, path);
             IEnumerable<string> folders = Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).Prepend(folder);
             return folders.All(item => Directory.EnumerateFileSystemEntries(item).Any());
-        }
-
-        private static IEnumerable<string> EnumerateFiles(string rootPath, string path)
-        {
-            IEnumerable<string> files = Directory.EnumerateFiles(Path.Combine(rootPath, path), "*", SearchOption.AllDirectories);
-            return files.Select(file => Path.GetRelativePath(rootPath, file).Replace(Path.DirectorySeparatorChar, '/'));
-        }
-
-        // Git overwrites an ignored file, or a whole folder of them, without telling it.
-        private static string[] FindOwnPaths(string rootPath, IReadOnlyList<string> writtenFiles, HashSet<string> trackedPaths)
-        {
-            IEnumerable<string> occupiedPaths = writtenFiles.Select(path => FindOccupiedPath(rootPath, path)).Where(path => path != null).Distinct();
-            return occupiedPaths.Where(path => HasOwnFile(rootPath, path, trackedPaths)).ToArray();
-        }
-
-        private static bool HasOwnFile(string rootPath, string path, HashSet<string> trackedPaths)
-        {
-            if (path.EndsWith('/') == false)
-            {
-                return trackedPaths.Contains(path) == false;
-            }
-
-            return EnumerateFiles(rootPath, path).All(trackedPaths.Contains) == false;
         }
 
         private async Task<string[]> FindRefusedPathsAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, IReadOnlyList<string> newFiles, StringComparer pathComparer, CancellationToken cancellationToken)
@@ -408,25 +359,56 @@ namespace Bough.Core.Git
             string[] blockedNames = trackedNames.Where(path => renamedPaths.Contains(path) == false).ToArray();
             if (blockedNames.Length > 0)
             {
-                throw new GitException("StashApplyCaseDiffers", null, entry.Name, FormatFiles(blockedNames));
+                throw new GitException("StashApplyCaseDiffers", null, entry.Name, GitOwnFileService.FormatFiles(blockedNames));
             }
 
             return trackedNames;
         }
 
-        private async Task RemoveOldNamesAsync(GitRepository repository, IReadOnlyList<string> oldNames)
+        // The stash is already applied here, so a failure only leaves the old names behind. An old name stays when its new name is missing or either has a conflict.
+        private async Task<GitException> RemoveOldNamesAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> oldNames, StringComparer pathComparer)
         {
             if (oldNames.Count == 0)
             {
-                return;
+                return null;
             }
 
-            string[] arguments = ["update-index", "--force-remove", "--", .. oldNames];
-            await _runner.RunAsync(repository.RootPath, arguments, false, CancellationToken.None);
+            try
+            {
+                string[] indexFiles = await ReadIndexFilesAsync(repository, CancellationToken.None);
+                HashSet<string> conflicts = new(pathComparer);
+                HashSet<string> registeredPaths = new(StringComparer.Ordinal);
+                foreach (string file in indexFiles)
+                {
+                    int separator = file.IndexOf('\t');
+                    string path = file.Substring(separator + 1);
+                    if (file[separator - 1] == '0')
+                    {
+                        registeredPaths.Add(path);
+                        continue;
+                    }
+                    conflicts.Add(path);
+                }
+
+                HashSet<string> newNames = new(registeredPaths.Except(oldNames), pathComparer);
+                string[] removedNames = oldNames.Where(path => registeredPaths.Contains(path) == true && newNames.Contains(path) == true && conflicts.Contains(path) == false).ToArray();
+                if (removedNames.Length == 0)
+                {
+                    return null;
+                }
+
+                string[] arguments = ["update-index", "--force-remove", "--", .. removedNames];
+                await _runner.RunAsync(repository.RootPath, arguments, false, CancellationToken.None);
+                return null;
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                return new GitException("StashOldNameRemains", exception, entry.Name, GitOwnFileService.FormatFiles(oldNames));
+            }
         }
 
         // Git tells a conflict only in its normal output, so the state of the files explains why the command failed.
-        private async Task<Exception> FindRestoreFailureAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, IReadOnlyList<string> oldNames, StringComparer pathComparer, Exception exception)
+        private async Task<Exception> FindRestoreFailureAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, StringComparer pathComparer, Exception exception)
         {
             if (exception is not GitException)
             {
@@ -439,8 +421,7 @@ namespace Bough.Core.Git
                 string[] conflicts = after.Files.Where(file => file.IsConflict).Select(file => file.Path).ToArray();
                 if (conflicts.Length > 0)
                 {
-                    await RemoveOldNamesAsync(repository, oldNames);
-                    return new GitException("StashApplyConflict", exception, entry.Name, FormatFiles(conflicts));
+                    return new GitException(_conflictCode, exception, entry.Name, GitOwnFileService.FormatFiles(conflicts));
                 }
 
                 HashSet<string> changedFiles = new(pathComparer);
@@ -456,7 +437,7 @@ namespace Bough.Core.Git
                 string[] overlaps = stashedFiles.Where(changedFiles.Contains).ToArray();
                 if (overlaps.Length > 0)
                 {
-                    return new GitException("StashApplyOverlapsChanges", exception, entry.Name, FormatFiles(overlaps));
+                    return new GitException("StashApplyOverlapsChanges", exception, entry.Name, GitOwnFileService.FormatFiles(overlaps));
                 }
             }
             catch (Exception readException) when (readException is not OutOfMemoryException)
@@ -465,17 +446,6 @@ namespace Bough.Core.Git
             }
 
             return exception;
-        }
-
-        private static string FormatFiles(IReadOnlyList<string> files)
-        {
-            string names = string.Join(", ", files.Take(_maximumNamedFiles));
-            if (files.Count > _maximumNamedFiles)
-            {
-                return $"{names}, … +{files.Count - _maximumNamedFiles}";
-            }
-
-            return names;
         }
 
         public async Task DropAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)

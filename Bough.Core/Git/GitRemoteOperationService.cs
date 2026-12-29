@@ -15,6 +15,7 @@ namespace Bough.Core.Git
     {
         private readonly GitCommandRunner _runner;
         private readonly GitReferenceService _referenceService;
+        private readonly GitOwnFileService _ownFileService;
         private readonly GitOperationQueue _operationQueue;
         private static readonly string[] _operationMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START", "index.lock", "HEAD.lock"];
         private static readonly string[] _remoteArguments = new string[] { "remote" };
@@ -23,10 +24,11 @@ namespace Bough.Core.Git
         private static readonly string[] _fetchHeadArguments = new string[] { "rev-parse", "--verify", "FETCH_HEAD^{commit}" };
         private static readonly string[] _remoteReferencesArguments = new string[] { "for-each-ref", "--format=%(refname:short)%00%(objectname)", "refs/remotes", "refs/tags" };
 
-        public GitRemoteOperationService(GitCommandRunner runner, GitReferenceService referenceService, GitOperationQueue operationQueue)
+        public GitRemoteOperationService(GitCommandRunner runner, GitReferenceService referenceService, GitOwnFileService ownFileService, GitOperationQueue operationQueue)
         {
             _runner = runner;
             _referenceService = referenceService;
+            _ownFileService = ownFileService;
             _operationQueue = operationQueue;
         }
 
@@ -441,6 +443,11 @@ namespace Bough.Core.Git
             progress?.Report(new GitPullProgress(GitPullStage.Inspecting, null));
             GitCommandResult incoming = await _runner.RunAsync(repository.RootPath, _fetchHeadArguments, false, cancellationToken);
             string incomingHash = incoming.Output.Trim();
+            string[] ownFiles = await _ownFileService.FindOverwrittenByPullAsync(repository, current.HeadHash, incomingHash, strategy, cancellationToken);
+            if (ownFiles.Length > 0)
+            {
+                throw new GitException("RemotePullFileExists", null, GitOwnFileService.FormatFiles(ownFiles));
+            }
             await VerifyStateAsync(repository, current, cancellationToken);
 
             string[] arguments = new string[] { "-c", "submodule.recurse=false", "merge", "--ff-only", incomingHash };

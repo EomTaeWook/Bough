@@ -185,6 +185,7 @@ namespace Bough.App.Presenters
         private async Task<StashMutationResult> ExecuteCoreAsync(StashViewModel screen, GitRepository repository, StashMutationKind kind, GitStashEntry entry, string message, bool includeUntracked, IReadOnlyList<GitWorktreeFile> expectedFiles, CancellationToken cancellationToken)
         {
             Exception failure = null;
+            Exception cleanupError = null;
             bool succeeded = false;
             bool worktreeMayHaveChanged = false;
             bool stashesMayHaveChanged = false;
@@ -204,12 +205,12 @@ namespace Bough.App.Presenters
                         failure = saved.ReadError;
                         break;
                     case StashMutationKind.Apply:
-                        await _stashService.ApplyAsync(repository, entry, cancellationToken);
+                        cleanupError = await _stashService.ApplyAsync(repository, entry, cancellationToken);
                         worktreeMayHaveChanged = true;
                         succeeded = true;
                         break;
                     case StashMutationKind.Pop:
-                        await _stashService.PopAsync(repository, entry, cancellationToken);
+                        cleanupError = await _stashService.PopAsync(repository, entry, cancellationToken);
                         worktreeMayHaveChanged = true;
                         stashesMayHaveChanged = true;
                         succeeded = true;
@@ -226,6 +227,7 @@ namespace Bough.App.Presenters
             catch (GitStashMutationException exception)
             {
                 failure = exception;
+                cleanupError = exception.CleanupError;
                 worktreeMayHaveChanged = exception.WorktreeMayHaveChanged;
                 stashesMayHaveChanged = exception.StashesMayHaveChanged;
             }
@@ -294,12 +296,11 @@ namespace Bough.App.Presenters
                 }
             }
 
-            string failureText = string.Empty;
-            IReadOnlyList<LocalizedText> failureErrors = Array.Empty<LocalizedText>();
-            if (failure != null)
+            Exception[] problems = new Exception[] { failure, cleanupError };
+            LocalizedText[] failureErrors = problems.Where(problem => problem != null).Select(problem => new LocalizedText(problem)).ToArray();
+            string failureText = string.Join(Environment.NewLine, failureErrors.Select(error => error.GetText(screen.Strings)));
+            if (failureErrors.Length > 0)
             {
-                failureText = screen.GetMutationErrorText(failure);
-                failureErrors = new LocalizedText[] { new LocalizedText(failure) };
                 screen.ApplyMutationError(repository, failureErrors);
             }
 

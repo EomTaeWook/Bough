@@ -135,6 +135,15 @@ namespace Bough.Core.Git
                 }
             }
             arguments.Add(current.TargetHash);
+            if (current.Parents.Count > 0)
+            {
+                string parentHash = current.Parents[Math.Max(mainlineParent, 1) - 1].Hash;
+                string[] ownFiles = await _ownFileService.FindOverwrittenByRevertAsync(repository, current.HeadHash, current.TargetHash, parentHash, cancellationToken);
+                if (ownFiles.Length > 0)
+                {
+                    throw new GitException("CommitRevertFileExists", null, GitOwnFileService.FormatFiles(ownFiles));
+                }
+            }
             return await RunRevertCommandAsync(repository, arguments, GitRevertOutcome.Completed, cancellationToken);
         }
 

@@ -60,5 +60,8 @@ namespace Bough.Core.Git
 
         public bool WorktreeMayHaveChanged { get; }
         public bool StashesMayHaveChanged { get; }
+
+        // Another problem that is still there after the files without a conflict were applied, or null.
+        public GitException CleanupError { get; internal set; }
     }
 }

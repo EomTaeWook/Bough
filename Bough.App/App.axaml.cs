@@ -52,6 +52,7 @@ namespace Bough.App
                     LifeScope.Singleton);
                 _serviceContainer.RegisterType<GitOperationQueue, GitOperationQueue>(LifeScope.Singleton);
                 _serviceContainer.RegisterType<GitHistoryService, GitHistoryService>(LifeScope.Singleton);
+                _serviceContainer.RegisterType<GitOwnFileService, GitOwnFileService>(LifeScope.Singleton);
                 _serviceContainer.RegisterType<GitReferenceService, GitReferenceService>(LifeScope.Singleton);
                 _serviceContainer.RegisterType<GitCommitActionService, GitCommitActionService>(LifeScope.Singleton);
                 _serviceContainer.RegisterType<GitWorkingTreeService, GitWorkingTreeService>(LifeScope.Singleton);

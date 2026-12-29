@@ -16,6 +16,7 @@ namespace Bough.Core.Git
         private readonly GitCommandRunner _runner;
         private readonly GitRepositoryService _repositoryService;
         private readonly GitReferenceService _referenceService;
+        private readonly GitOwnFileService _ownFileService;
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
         private static readonly string[] _statusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all" };
         private static readonly string[] _stagedNamesArguments = new string[] { "diff", "--cached", "--name-only", "-z" };
@@ -24,11 +25,12 @@ namespace Bough.Core.Git
         private static readonly string[] _stagedPatchArguments = new string[] { "diff", "--cached", "--binary" };
         private static readonly string[] _workingPatchArguments = new string[] { "diff", "--binary" };
 
-        public GitCommitActionService(GitCommandRunner runner, GitRepositoryService repositoryService, GitReferenceService referenceService)
+        public GitCommitActionService(GitCommandRunner runner, GitRepositoryService repositoryService, GitReferenceService referenceService, GitOwnFileService ownFileService)
         {
             _runner = runner;
             _repositoryService = repositoryService;
             _referenceService = referenceService;
+            _ownFileService = ownFileService;
         }
 
         public Task CreateLightweightTagAsync(GitRepository repository, string tagName, string commitHash, CancellationToken cancellationToken = default)
@@ -39,7 +41,7 @@ namespace Bough.Core.Git
         public async Task<GitRepository> SwitchDetachedAsync(GitRepository repository, string commitHash, CancellationToken cancellationToken = default)
         {
             string target = await VerifyCommitAsync(repository, commitHash, cancellationToken);
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--detach", target }, false, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--detach", target }, cancellationToken);
             return await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
         }
 
@@ -51,7 +53,7 @@ namespace Bough.Core.Git
             await VerifyBranchNameAsync(repository, branchName, cancellationToken);
             if (switchToBranch == true)
             {
-                await _runner.RunAsync(repository.RootPath, new string[] { "switch", "-c", branchName, target }, false, cancellationToken);
+                await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, target }, cancellationToken);
             }
             else
             {
@@ -78,7 +80,7 @@ namespace Bough.Core.Git
                 throw new GitException("CommitBranchChanged", null, branchName);
             }
 
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", branchName }, false, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { branchName }, cancellationToken);
             return await _repositoryService.OpenAsync(repository.RootPath, cancellationToken);
         }
 
@@ -102,7 +104,7 @@ namespace Bough.Core.Git
             }
 
             await VerifyBranchNameAsync(repository, localName, cancellationToken);
-            await _runner.RunAsync(repository.RootPath, new string[] { "switch", "--track", "-c", localName, branch.FullName }, false, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, branch.FullName }, cancellationToken);
             GitRepository updated = await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
             if (updated.CurrentBranch != localName)
             {
