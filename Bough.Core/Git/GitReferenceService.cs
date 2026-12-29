@@ -263,7 +263,7 @@ namespace Bough.Core.Git
             }
             try
             {
-                await _ownFileService.SwitchAsync(repository, new string[] { "--no-guess", branchName }, cancellationToken);
+                await _ownFileService.SwitchAsync(repository, new string[] { "--no-guess", branchName }, $"refs/heads/{branchName}", cancellationToken);
             }
             catch (GitException exception)
             {
@@ -492,7 +492,8 @@ namespace Bough.Core.Git
                 throw new GitException("ReferenceStartCommitNotFound", null, point);
             }
 
-            await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, commitResult.Output.Trim() }, cancellationToken);
+            string startHash = commitResult.Output.Trim();
+            await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, startHash }, startHash, cancellationToken);
             GitRepository updated = await ReadCreatedBranchRepositoryAsync(repository.RootPath, cancellationToken);
             if (updated.CurrentBranch != branchName)
             {
@@ -513,7 +514,7 @@ namespace Bough.Core.Git
                 throw new GitException("ReferenceBranchNameRejected", null, localName, checkResult.Error.Trim());
             }
 
-            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, remoteBranch.FullName }, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, remoteBranch.FullName }, $"refs/remotes/{remoteBranch.FullName}", cancellationToken);
             return await ReadCreatedBranchRepositoryAsync(repository.RootPath, cancellationToken);
         }
 

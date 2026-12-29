@@ -41,7 +41,7 @@ namespace Bough.Core.Git
         public async Task<GitRepository> SwitchDetachedAsync(GitRepository repository, string commitHash, CancellationToken cancellationToken = default)
         {
             string target = await VerifyCommitAsync(repository, commitHash, cancellationToken);
-            await _ownFileService.SwitchAsync(repository, new string[] { "--detach", target }, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--detach", target }, target, cancellationToken);
             return await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
         }
 
@@ -53,7 +53,7 @@ namespace Bough.Core.Git
             await VerifyBranchNameAsync(repository, branchName, cancellationToken);
             if (switchToBranch == true)
             {
-                await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, target }, cancellationToken);
+                await _ownFileService.SwitchAsync(repository, new string[] { "-c", branchName, target }, target, cancellationToken);
             }
             else
             {
@@ -80,7 +80,7 @@ namespace Bough.Core.Git
                 throw new GitException("CommitBranchChanged", null, branchName);
             }
 
-            await _ownFileService.SwitchAsync(repository, new string[] { branchName }, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { branchName }, currentHash, cancellationToken);
             return await _repositoryService.OpenAsync(repository.RootPath, cancellationToken);
         }
 
@@ -104,7 +104,7 @@ namespace Bough.Core.Git
             }
 
             await VerifyBranchNameAsync(repository, localName, cancellationToken);
-            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, branch.FullName }, cancellationToken);
+            await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, branch.FullName }, currentHash, cancellationToken);
             GitRepository updated = await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
             if (updated.CurrentBranch != localName)
             {

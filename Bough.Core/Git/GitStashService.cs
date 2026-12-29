@@ -208,10 +208,11 @@ namespace Bough.Core.Git
             }
 
             // Git restores the other changes first and only then stops at a new file whose place is taken.
-            string[] occupiedPaths = await FindOccupiedPathsAsync(repository, entry, newFiles, indexFiles, pathComparer, cancellationToken);
             string[] indexPaths = indexFiles.Select(file => file.Substring(file.IndexOf('\t') + 1)).ToArray();
             HashSet<string> trackedPaths = new(indexPaths, pathComparer);
-            string[] ownPaths = GitOwnFileService.FindOwnPaths(repository.RootPath, writtenFiles, trackedPaths);
+            OccupiedPathFinder pathFinder = new(repository.RootPath, trackedPaths);
+            string[] occupiedPaths = await FindOccupiedPathsAsync(repository, entry, newFiles, indexFiles, pathFinder, pathComparer, cancellationToken);
+            string[] ownPaths = pathFinder.FindOwnPaths(writtenFiles);
             string[] blockedPaths = occupiedPaths.Concat(ownPaths).Distinct().ToArray();
             if (blockedPaths.Length > 0)
             {
@@ -253,9 +254,9 @@ namespace Bough.Core.Git
             return result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         }
 
-        private async Task<string[]> FindOccupiedPathsAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> newFiles, IReadOnlyList<string> indexFiles, StringComparer pathComparer, CancellationToken cancellationToken)
+        private async Task<string[]> FindOccupiedPathsAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> newFiles, IReadOnlyList<string> indexFiles, OccupiedPathFinder pathFinder, StringComparer pathComparer, CancellationToken cancellationToken)
         {
-            string[] occupiedPaths = newFiles.Select(path => GitOwnFileService.FindOccupiedPath(repository.RootPath, path)).Where(path => path != null).Distinct().ToArray();
+            string[] occupiedPaths = newFiles.Select(pathFinder.Find).Where(path => path != null).Distinct().ToArray();
             if (occupiedPaths.Length == 0)
             {
                 return occupiedPaths;
@@ -264,7 +265,7 @@ namespace Bough.Core.Git
             // The stash can also hold the removal of the file or the folder that its new file replaced.
             string[] arguments = new string[] { "stash", "show", "--no-renames", "--diff-filter=D", "--raw", "--no-abbrev", "-z", entry.CommitHash };
             HashSet<string> removedPaths = await ReadRemovedPathsAsync(repository, entry, arguments, indexFiles, pathComparer, cancellationToken);
-            return occupiedPaths.Where(path => IsRemovedByStash(repository.RootPath, path, removedPaths) == false).ToArray();
+            return occupiedPaths.Where(path => IsRemovedByStash(pathFinder, path, removedPaths) == false).ToArray();
         }
 
         // Git removes a file only when the index still holds the same content that the stash removed.
@@ -299,21 +300,19 @@ namespace Bough.Core.Git
         }
 
         // Git keeps a folder that holds another file or an empty folder.
-        private static bool IsRemovedByStash(string rootPath, string path, HashSet<string> removedPaths)
+        private static bool IsRemovedByStash(OccupiedPathFinder pathFinder, string path, HashSet<string> removedPaths)
         {
             if (path.EndsWith('/') == false)
             {
                 return removedPaths.Contains(path);
             }
 
-            if (GitOwnFileService.EnumerateFiles(rootPath, path).All(removedPaths.Contains) == false)
+            if (pathFinder.EnumerateFiles(path).All(removedPaths.Contains) == false)
             {
                 return false;
             }
 
-            string folder = Path.Combine(rootPath, path);
-            IEnumerable<string> folders = Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).Prepend(folder);
-            return folders.All(item => Directory.EnumerateFileSystemEntries(item).Any());
+            return pathFinder.HasEmptyFolder(path) == false;
         }
 
         private async Task<string[]> FindRefusedPathsAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, IReadOnlyList<string> newFiles, StringComparer pathComparer, CancellationToken cancellationToken)
