@@ -476,7 +476,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            ErrorText = string.Empty;
+            SetMutationErrors(_mutationErrors.Where(error => _conflictErrorCodes.Contains(error.ErrorCode) == false).ToArray());
         }
 
         private LocalizedText[] GetConflictErrors()

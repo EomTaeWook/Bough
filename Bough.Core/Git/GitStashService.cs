@@ -204,6 +204,13 @@ namespace Bough.Core.Git
                 throw new GitException("StashApplyFileExists", null, entry.Name, FormatFiles(occupiedPaths));
             }
 
+            // Git restores the new files even after it refused the other changes.
+            string[] refusedPaths = await FindRefusedPathsAsync(repository, entry, before, newFiles, cancellationToken);
+            if (refusedPaths.Length > 0)
+            {
+                throw new GitException("StashApplyOverlapsChanges", null, entry.Name, FormatFiles(refusedPaths));
+            }
+
             await VerifySelectedAsync(repository, entry, cancellationToken);
             try
             {
@@ -225,14 +232,46 @@ namespace Bough.Core.Git
             }
 
             // The stash can also hold the removal of the file or the folder that its new file replaced.
-            string[] removedFiles = await ReadFilesAsync(repository, entry, new string[] { "--no-renames", "--diff-filter=D" }, cancellationToken);
+            HashSet<string> removedPaths = await ReadRemovedPathsAsync(repository, entry, cancellationToken);
+            return occupiedPaths.Where(path => IsRemovedByStash(repository.RootPath, path, removedPaths) == false).ToArray();
+        }
+
+        // Git removes a file only when the index still holds the same content that the stash removed.
+        private async Task<HashSet<string>> ReadRemovedPathsAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken)
+        {
             StringComparer comparer = StringComparer.Ordinal;
             if (OperatingSystem.IsWindows() == true)
             {
                 comparer = StringComparer.OrdinalIgnoreCase;
             }
-            HashSet<string> removedPaths = new(removedFiles, comparer);
-            return occupiedPaths.Where(path => IsRemovedByStash(repository.RootPath, path, removedPaths) == false).ToArray();
+
+            HashSet<string> removedPaths = new(comparer);
+            GitCommandResult removalResult = await _runner.RunAsync(repository.RootPath, new string[] { "stash", "show", "--no-renames", "--diff-filter=D", "--raw", "--no-abbrev", "-z", entry.CommitHash }, false, cancellationToken);
+            string[] parts = removalResult.Output.Split('\0');
+            if (parts.Length == 1)
+            {
+                return removedPaths;
+            }
+
+            GitCommandResult indexResult = await _runner.RunAsync(repository.RootPath, new string[] { "ls-files", "--stage", "-z" }, false, cancellationToken);
+            HashSet<string> indexFiles = new(indexResult.Output.Split('\0'), StringComparer.Ordinal);
+            for (int index = 0; index + 1 < parts.Length; index += 2)
+            {
+                // ":100644 000000 <old hash> <new hash> D", followed by the path.
+                string[] fields = parts[index].Split(' ');
+                if (fields.Length != 5)
+                {
+                    throw new GitException("StashFileListInvalid", null, entry.Name);
+                }
+
+                string path = parts[index + 1];
+                if (indexFiles.Contains($"{fields[0].Substring(1)} {fields[2]} 0\t{path}") == true)
+                {
+                    removedPaths.Add(path);
+                }
+            }
+
+            return removedPaths;
         }
 
         // A file in the place of a parent folder blocks the new file too. The path of a folder ends with a slash.
@@ -259,6 +298,7 @@ namespace Bough.Core.Git
             return null;
         }
 
+        // Git keeps a folder that holds another file or an empty folder.
         private static bool IsRemovedByStash(string rootPath, string path, HashSet<string> removedPaths)
         {
             if (path.EndsWith('/') == false)
@@ -266,16 +306,58 @@ namespace Bough.Core.Git
                 return removedPaths.Contains(path);
             }
 
-            bool hasFiles = false;
-            foreach (string file in Directory.EnumerateFiles(Path.Combine(rootPath, path), "*", SearchOption.AllDirectories))
+            string folder = Path.Combine(rootPath, path);
+            foreach (string file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
             {
-                hasFiles = true;
                 if (removedPaths.Contains(Path.GetRelativePath(rootPath, file).Replace(Path.DirectorySeparatorChar, '/')) == false)
                 {
                     return false;
                 }
             }
-            return hasFiles;
+
+            IEnumerable<string> folders = Directory.EnumerateDirectories(folder, "*", SearchOption.AllDirectories).Prepend(folder);
+            return folders.All(item => Directory.EnumerateFileSystemEntries(item).Any());
+        }
+
+        private async Task<string[]> FindRefusedPathsAsync(GitRepository repository, GitStashEntry entry, GitWorktreeStatus before, IReadOnlyList<string> newFiles, CancellationToken cancellationToken)
+        {
+            if (newFiles.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            GitWorktreeFile[] changedFiles = before.Files.Where(file => file.IsUnstaged == true && file.IsSubmodule == false).ToArray();
+            if (changedFiles.Length == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            Task<string[]> stashedFilesRead = ReadFilesAsync(repository, entry, new string[] { "--no-renames" }, cancellationToken);
+            Task<string[]> writtenFilesRead = ReadFilesAsync(repository, entry, new string[] { "--no-renames", "--diff-filter=d" }, cancellationToken);
+            await Task.WhenAll(stashedFilesRead, writtenFilesRead);
+            string[] stashedFiles = await stashedFilesRead;
+            string[] writtenFiles = await writtenFilesRead;
+
+            // A tracked file that is only missing on the disk does not stop Git.
+            IEnumerable<GitWorktreeFile> trackedFiles = changedFiles.Where(file => file.IsUntracked == false && Path.Exists(Path.Combine(repository.RootPath, file.Path)));
+            HashSet<string> trackedPaths = new(trackedFiles.Select(file => file.Path), StringComparer.Ordinal);
+            HashSet<string> untrackedPaths = new(changedFiles.Where(file => file.IsUntracked == true).Select(file => file.Path), StringComparer.Ordinal);
+            IEnumerable<string> occupiedPaths = writtenFiles.Select(path => FindOccupiedPath(repository.RootPath, path)).Where(path => IsUntrackedPath(path, untrackedPaths));
+            return stashedFiles.Where(trackedPaths.Contains).Concat(occupiedPaths).Distinct().ToArray();
+        }
+
+        private static bool IsUntrackedPath(string path, HashSet<string> untrackedPaths)
+        {
+            if (path == null)
+            {
+                return false;
+            }
+            if (path.EndsWith('/') == true)
+            {
+                return untrackedPaths.Any(file => file.StartsWith(path, StringComparison.Ordinal));
+            }
+
+            return untrackedPaths.Contains(path);
         }
 
         // Git tells a conflict only in its normal output, so the state of the files explains why the command failed.
