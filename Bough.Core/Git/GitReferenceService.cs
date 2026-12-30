@@ -354,23 +354,46 @@ namespace Bough.Core.Git
             }
         }
 
-        // Returns why the entry in the local list was kept after the deletion, or null when it was removed.
-        public async Task<GitException> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, CancellationToken cancellationToken = default)
+        public async Task<GitRemoteBranchDeletionPreview> GetRemoteBranchDeletionPreviewAsync(GitRepository repository, GitRemoteBranch branch, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             ArgumentNullException.ThrowIfNull(branch);
 
-            string branchReference = $"refs/heads/{branch.Name}";
             GitCommandResult fetchAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, false, cancellationToken);
+            if (fetchAddresses.ExitCode != 0)
+            {
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, fetchAddresses.Error.Trim());
+            }
             GitCommandResult pushAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, true, cancellationToken);
             if (pushAddresses.ExitCode != 0)
             {
                 throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, pushAddresses.Error.Trim());
             }
-            string[] pushUrls = SplitLines(pushAddresses.Output).Distinct().ToArray();
+            return new GitRemoteBranchDeletionPreview(branch, fetchAddresses.Output, pushAddresses.Output);
+        }
+
+        // Returns why the entry in the local list was kept after the deletion, or null when it was removed.
+        public async Task<GitException> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranchDeletionPreview preview, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(repository);
+            ArgumentNullException.ThrowIfNull(preview);
+
+            GitRemoteBranch branch = preview.Branch;
+            string branchReference = $"refs/heads/{branch.Name}";
+            // Other work can run between the confirmation and this command, and the remote can point at another server by now.
+            GitRemoteBranchDeletionPreview current = await GetRemoteBranchDeletionPreviewAsync(repository, branch, cancellationToken);
+            if (current.FetchAddresses != preview.FetchAddresses)
+            {
+                throw new GitException("ReferenceRemoteBranchDeleteAddressChanged", null, branch.RemoteName, branch.FullName);
+            }
+            if (current.PushAddresses != preview.PushAddresses)
+            {
+                throw new GitException("ReferenceRemoteBranchDeleteAddressChanged", null, branch.RemoteName, branch.FullName);
+            }
+            string[] pushUrls = SplitLines(preview.PushAddresses).Distinct().ToArray();
             if (pushUrls.Length == 0)
             {
-                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, pushAddresses.Error.Trim());
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, string.Empty);
             }
 
             // Git deletes the branch at every push address, which can differ from the address that it fetches from.
@@ -436,7 +459,7 @@ namespace Bough.Core.Git
 
             try
             {
-                return await RemoveTrackingBranchAsync(repository, branch, fetchAddresses.Output, pushAddresses.Output);
+                return await RemoveTrackingBranchAsync(repository, preview);
             }
             catch (Exception exception)
             {
@@ -456,8 +479,9 @@ namespace Bough.Core.Git
         }
 
         // The deletion is finished here, so nothing cancels this short local cleanup.
-        private async Task<GitException> RemoveTrackingBranchAsync(GitRepository repository, GitRemoteBranch branch, string fetchAddresses, string pushAddresses)
+        private async Task<GitException> RemoveTrackingBranchAsync(GitRepository repository, GitRemoteBranchDeletionPreview preview)
         {
+            GitRemoteBranch branch = preview.Branch;
             // The same remote name can point at another server by now. Its entry must not be removed for a branch that was deleted elsewhere.
             GitCommandResult currentFetchAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, false, CancellationToken.None);
             if (currentFetchAddresses.ExitCode != 0)
@@ -469,11 +493,11 @@ namespace Bough.Core.Git
             {
                 return new GitException("ReferenceTrackingBranchDeleteFailed", null, branch.FullName, currentPushAddresses.Error.Trim());
             }
-            if (currentFetchAddresses.Output != fetchAddresses)
+            if (currentFetchAddresses.Output != preview.FetchAddresses)
             {
                 return new GitException("ReferenceTrackingBranchKeptRemoteChanged", null, branch.FullName);
             }
-            if (currentPushAddresses.Output != pushAddresses)
+            if (currentPushAddresses.Output != preview.PushAddresses)
             {
                 return new GitException("ReferenceTrackingBranchKeptRemoteChanged", null, branch.FullName);
             }
@@ -928,9 +952,8 @@ namespace Bough.Core.Git
             return new GitRemoteTagDeletionPreview(repository.RootPath, remoteName, pushUrl, tagName, objectId);
         }
 
-        public async Task<string> GetTagPushUrlAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken = default)
+        private async Task<string> GetTagPushUrlAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(repository);
             if (string.IsNullOrWhiteSpace(remoteName) == true)
             {
                 throw new GitException("TagPushRemoteUnavailable", null, remoteName ?? string.Empty);
@@ -952,7 +975,7 @@ namespace Bough.Core.Git
             return pushUrls[0];
         }
 
-        public async Task<IReadOnlyList<GitTag>> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag = null, CancellationToken cancellationToken = default)
+        public async Task<GitTagPushCandidates> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             string pushUrl = await GetTagPushUrlAsync(repository, remoteName, cancellationToken);
@@ -1033,7 +1056,7 @@ namespace Bough.Core.Git
                 }
                 candidates.RemoveAll(tag => tag.ReferenceName == referenceName);
             }
-            return candidates.OrderByDescending(tag => tag.Name, _tagNameComparer).ToArray();
+            return new GitTagPushCandidates(pushUrl, candidates.OrderByDescending(tag => tag.Name, _tagNameComparer).ToArray());
         }
 
         public async Task<bool> PushTagAsync(GitRepository repository, GitTag tag, string remoteName, string expectedPushUrl, CancellationToken cancellationToken = default)

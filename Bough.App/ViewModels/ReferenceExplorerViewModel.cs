@@ -716,23 +716,58 @@ namespace Bough.App.ViewModels
                     _stringHelper.Format("ReferenceDeletingBranch", branch.Name), applyResult));
         }
 
-        public async Task<bool> DeleteRemoteBranchAsync(string repositoryRoot, GitRemoteBranch branch)
+        // Reads the addresses that the user is about to confirm. Returns null after it has reported why the deletion cannot be offered.
+        public async Task<GitRemoteBranchDeletionPreview> GetRemoteBranchDeletionPreviewAsync(string repositoryRoot, GitRemoteBranch branch)
+        {
+            if (CanRunMenuAction(repositoryRoot) == false)
+            {
+                return null;
+            }
+            if (branch == null)
+            {
+                SetStatusMessage(new LocalizedText("ReferenceRemoteBranchRequired"));
+                return null;
+            }
+
+            try
+            {
+                GitRemoteBranchDeletionPreview preview = await _mutationPresenter.GetRemoteBranchDeletionPreviewAsync(_repository, branch);
+                if (CanRunMenuAction(repositoryRoot) == false)
+                {
+                    return null;
+                }
+                return preview;
+            }
+            catch (Exception exception)
+            {
+                if (CanRunMenuAction(repositoryRoot) == false)
+                {
+                    return null;
+                }
+                SetFailureStatusMessage(new LocalizedText(exception));
+                ActionFailed?.Invoke(_statusFailure);
+                return null;
+            }
+        }
+
+        public async Task<bool> DeleteRemoteBranchAsync(string repositoryRoot, GitRemoteBranchDeletionPreview preview)
         {
             if (CanRunMenuAction(repositoryRoot) == false)
             {
                 return false;
             }
-            if (branch == null)
+            if (preview == null)
             {
                 SetStatusMessage(new LocalizedText("ReferenceRemoteBranchRequired"));
                 return false;
             }
 
+            GitRemoteBranch branch = preview.Branch;
             GitRepository repository = _repository;
             GitException cleanupError = null;
             bool deleted = await QueueBranchDeletionAsync(repository,
                 new LocalizedText("ReferenceRemoteBranchDeleted", branch.FullName),
-                applyResult => _mutationPresenter.DeleteRemoteBranchAsync(repository, branch,
+                applyResult => _mutationPresenter.DeleteRemoteBranchAsync(repository, preview,
                     _stringHelper.Format("ReferenceDeletingBranch", branch.FullName), error =>
                     {
                         cleanupError = error;
@@ -863,17 +898,17 @@ namespace Bough.App.ViewModels
                 (repository, applyResult) => _mutationPresenter.DeleteLocalTagAsync(repository, tag, operationName, applyResult));
         }
 
-        public Task<IReadOnlyList<GitTag>> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken = default)
+        public Task<GitTagPushCandidates> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken = default)
         {
             return _snapshotPresenter.GetTagPushCandidatesAsync(repository, remoteName, null, cancellationToken);
         }
 
-        internal Task<IReadOnlyList<GitTag>> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag, CancellationToken cancellationToken)
+        internal Task<GitTagPushCandidates> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag, CancellationToken cancellationToken)
         {
             return _snapshotPresenter.GetTagPushCandidatesAsync(repository, remoteName, selectedTag, cancellationToken);
         }
 
-        public async Task<LocalizedText> PushTagAsync(GitRepository repository, GitTag tag, string remoteName)
+        public async Task<LocalizedText> PushTagAsync(GitRepository repository, GitTag tag, string remoteName, string pushUrl)
         {
             if (repository == null)
             {
@@ -898,7 +933,7 @@ namespace Bough.App.ViewModels
             LocalizedText failure = null;
             try
             {
-                bool pushed = await _mutationPresenter.PushTagAsync(repository, tag, remoteName, _stringHelper.Format("TagPushProgress", tag.Name, remoteName));
+                bool pushed = await _mutationPresenter.PushTagAsync(repository, tag, remoteName, pushUrl, _stringHelper.Format("TagPushProgress", tag.Name, remoteName));
                 result = new LocalizedText("TagPushAlreadyPresent", tag.Name, remoteName);
                 if (pushed == true)
                 {

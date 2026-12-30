@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Bough.Core.Git;
@@ -53,7 +52,7 @@ namespace Bough.App.Presenters
             _tagPushCandidatesCancellation?.Cancel();
         }
 
-        public async Task<IReadOnlyList<GitTag>> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag, CancellationToken cancellationToken = default)
+        public async Task<GitTagPushCandidates> GetTagPushCandidatesAsync(GitRepository repository, string remoteName, GitTag selectedTag, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             StringComparison comparison = StringComparison.Ordinal;
@@ -103,9 +102,9 @@ namespace Bough.App.Presenters
                     return null;
                 }
                 cancellation.Token.ThrowIfCancellationRequested();
-                Task<IReadOnlyList<GitTag>> currentLookup = Task.Run(() => _referenceService.GetTagPushCandidatesAsync(repository, remoteName, selectedTag, cancellation.Token), cancellation.Token);
+                Task<GitTagPushCandidates> currentLookup = Task.Run(() => _referenceService.GetTagPushCandidatesAsync(repository, remoteName, selectedTag, cancellation.Token), cancellation.Token);
                 _tagPushCandidatesTask = currentLookup;
-                IReadOnlyList<GitTag> candidates = await currentLookup;
+                GitTagPushCandidates candidates = await currentLookup;
                 if (requestVersion != _tagPushCandidatesVersion)
                 {
                     return null;

@@ -7738,5 +7738,11 @@
     "Name": "ReferenceTrackingBranchDeleteFailed",
     "Kor": "원격 브랜치는 삭제했지만 목록에서 {0} 항목을 지우지 못했습니다. '삭제된 브랜치 정리'를 켜고 Fetch하면 목록이 갱신됩니다.\n{1}",
     "Eng": "The remote branch was deleted, but the entry {0} could not be removed from the list. Fetch with 'Prune deleted branches' to update the list.\n{1}"
+  },
+  {
+    "Id": 3391,
+    "Name": "ReferenceRemoteBranchDeleteAddressChanged",
+    "Kor": "확인 창을 연 뒤 원격 '{0}'의 주소가 바뀌어 {1} 브랜치를 삭제하지 않았습니다. 원격 설정을 확인한 뒤 다시 삭제하세요.",
+    "Eng": "The address of remote '{0}' changed after you opened the confirmation, so {1} was not deleted. Check the remote settings and delete it again."
   }
 ]

@@ -759,10 +759,6 @@ namespace Bough.App.Views
             {
                 return;
             }
-            if (TopLevel.GetTopLevel(this) is not Window owner)
-            {
-                return;
-            }
             if (sender is not MenuItem item)
             {
                 return;
@@ -773,6 +769,15 @@ namespace Bough.App.Views
                 return;
             }
             string repositoryRoot = item.CommandParameter as string;
+            GitRemoteBranchDeletionPreview preview = await viewModel.GetRemoteBranchDeletionPreviewAsync(repositoryRoot, branch);
+            if (preview == null)
+            {
+                return;
+            }
+            if (TopLevel.GetTopLevel(this) is not Window owner)
+            {
+                return;
+            }
             bool confirmed = await GitActionDialogs.ConfirmAsync(owner,
                 viewModel.ReferenceText("ReferenceDeleteRemoteBranchTitle"),
                 viewModel.Strings.Format("ReferenceDeleteRemoteBranchConfirm", branch.FullName),
@@ -781,7 +786,7 @@ namespace Bough.App.Views
             {
                 return;
             }
-            await viewModel.DeleteRemoteBranchAsync(repositoryRoot, branch);
+            await viewModel.DeleteRemoteBranchAsync(repositoryRoot, preview);
         }
 
         private async Task CheckoutRemoteBranchAsync(ReferenceExplorerViewModel viewModel, GitRemoteBranch branch, string repositoryRoot)

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
@@ -259,7 +258,7 @@ namespace Bough.App.Presenters
                     _tagPushCandidatesCancellation = cancellation;
                     try
                     {
-                        IReadOnlyList<GitTag> candidates = await _model.References.GetTagPushCandidatesAsync(repository, remoteName, cancellation.Token);
+                        GitTagPushCandidates candidates = await _model.References.GetTagPushCandidatesAsync(repository, remoteName, cancellation.Token);
                         cancellation.Token.ThrowIfCancellationRequested();
                         if (IsCurrentTagPushCandidates(repository, remoteName, requestVersion, readVersion, bindingVersion, candidatesVersion) == false)
                         {
@@ -269,7 +268,7 @@ namespace Bough.App.Presenters
                         {
                             continue;
                         }
-                        _model.RemoteOperations.SetTagPushCandidates(candidates, null);
+                        _model.RemoteOperations.SetTagPushCandidates(candidates.Tags, null);
                     }
                     catch (OperationCanceledException) when (cancellation.IsCancellationRequested == true)
                     {

@@ -97,8 +97,8 @@ namespace Bough.App.Views
             // The push failure stays while the tags are read again, because that read can fail too.
             LocalizedText pushFailure = null;
             Task<LocalizedText> operation = null;
-            Task<IReadOnlyList<GitTag>> candidateLookup = null;
-            IReadOnlyList<GitTag> candidates = null;
+            Task<GitTagPushCandidates> candidateLookup = null;
+            GitTagPushCandidates candidates = null;
             CancellationTokenSource lookupCancellation = null;
             int lookupVersion = 0;
             bool closed = false;
@@ -121,7 +121,7 @@ namespace Bough.App.Views
                 bool valid = candidates != null;
                 if (candidates != null)
                 {
-                    if (candidates.Count == 0)
+                    if (candidates.Tags.Count == 0)
                     {
                         valid = false;
                     }
@@ -179,7 +179,7 @@ namespace Bough.App.Views
                 progress.Text = string.Empty;
                 if (candidates != null)
                 {
-                    if (candidates.Count == 0)
+                    if (candidates.Tags.Count == 0)
                     {
                         progress.Text = stringHelper.Format("TagPushCandidatesEmpty", remotes.SelectedItem as string);
                     }
@@ -241,12 +241,12 @@ namespace Bough.App.Views
                 }
                 using CancellationTokenSource cancellation = new();
                 lookupCancellation = cancellation;
-                Task<IReadOnlyList<GitTag>> currentLookup = viewModel.GetTagPushCandidatesAsync(repository, remoteName, selectedTag, cancellation.Token);
+                Task<GitTagPushCandidates> currentLookup = viewModel.GetTagPushCandidatesAsync(repository, remoteName, selectedTag, cancellation.Token);
                 candidateLookup = currentLookup;
                 Render();
                 try
                 {
-                    IReadOnlyList<GitTag> result = await currentLookup;
+                    GitTagPushCandidates result = await currentLookup;
                     if (closed == true)
                     {
                         return;
@@ -271,7 +271,7 @@ namespace Bough.App.Views
                     candidates = result;
                     if (selectedTag == null)
                     {
-                        localTags = result.ToArray();
+                        localTags = result.Tags.ToArray();
                         tags.ItemsSource = localTags.Select(tag => tag.Name).ToArray();
                         tags.SelectedIndex = 0;
                     }
@@ -343,7 +343,7 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                if (candidates.Count == 0)
+                if (candidates.Tags.Count == 0)
                 {
                     return;
                 }
@@ -361,7 +361,7 @@ namespace Bough.App.Views
                 }
                 GitTag tag = localTags[tags.SelectedIndex];
                 pushFailure = null;
-                operation = viewModel.PushTagAsync(repository, tag, remoteName);
+                operation = viewModel.PushTagAsync(repository, tag, remoteName, candidates.PushUrl);
                 Render();
                 pushFailure = await operation;
                 if (closed == true)

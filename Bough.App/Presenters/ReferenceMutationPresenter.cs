@@ -29,14 +29,19 @@ namespace Bough.App.Presenters
                 token => _referenceService.DeleteLocalBranchAsync(repository, branch, token), applyResult);
         }
 
+        public Task<GitRemoteBranchDeletionPreview> GetRemoteBranchDeletionPreviewAsync(GitRepository repository, GitRemoteBranch branch)
+        {
+            return Task.Run(() => _referenceService.GetRemoteBranchDeletionPreviewAsync(repository, branch));
+        }
+
         // applyResult receives why the entry in the local list was kept, or null when it was removed.
-        public Task<bool> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, string operationName,
+        public Task<bool> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranchDeletionPreview preview, string operationName,
             Func<GitException, Task<bool>> applyResult)
         {
             return _operationQueue.EnqueueAsync(repository.RootPath, operationName, async token =>
             {
                 token.ThrowIfCancellationRequested();
-                GitException cleanupError = await _referenceService.DeleteRemoteBranchAsync(repository, branch, token);
+                GitException cleanupError = await _referenceService.DeleteRemoteBranchAsync(repository, preview, token);
                 return await applyResult(cleanupError);
             });
         }
@@ -72,10 +77,9 @@ namespace Bough.App.Presenters
                 token => _referenceService.DeleteRemoteTagAsync(repository, preview, token), applyResult);
         }
 
-        public async Task<bool> PushTagAsync(GitRepository repository, GitTag tag, string remoteName, string operationName)
+        public Task<bool> PushTagAsync(GitRepository repository, GitTag tag, string remoteName, string pushUrl, string operationName)
         {
-            string pushUrl = await Task.Run(() => _referenceService.GetTagPushUrlAsync(repository, remoteName));
-            return await _operationQueue.EnqueueAsync(repository.RootPath, operationName, cancellationToken => Task.Run(() => _referenceService.PushTagAsync(repository, tag, remoteName, pushUrl, cancellationToken), cancellationToken));
+            return _operationQueue.EnqueueAsync(repository.RootPath, operationName, cancellationToken => Task.Run(() => _referenceService.PushTagAsync(repository, tag, remoteName, pushUrl, cancellationToken), cancellationToken));
         }
 
         public Task<bool> RenameLocalBranchAsync(GitRepository repository, GitReferenceRenameRequest request,
