@@ -500,11 +500,6 @@ namespace Bough.App.ViewModels
             SetLocalizedStatusText(new LocalizedText("RemoteLoadingState"));
         }
 
-        public Task<bool> ExecuteRequestAsync(RemoteOperationRequest request)
-        {
-            return _executionPresenter.ExecuteRequestAsync(request);
-        }
-
         public void InvalidatePendingRequests()
         {
             _executionPresenter.InvalidatePendingRequests();
@@ -540,9 +535,19 @@ namespace Bough.App.ViewModels
             return _executionPresenter.PullAsync(strategy, remote, branch, includeSubmodules, cancellationToken);
         }
 
-        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedCommitHash = null)
+        internal Task<string> GetPushAddressesAsync(GitRepository repository, string remote)
         {
-            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedCommitHash);
+            return _executionPresenter.GetPushAddressesAsync(repository, remote);
+        }
+
+        internal Task<string> GetUpstreamPushAddressesAsync(GitRepository repository)
+        {
+            return _executionPresenter.GetUpstreamPushAddressesAsync(repository);
+        }
+
+        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)
+        {
+            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedPushAddresses, expectedCommitHash);
         }
 
         public Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)

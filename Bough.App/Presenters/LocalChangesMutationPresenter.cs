@@ -185,7 +185,7 @@ namespace Bough.App.Presenters
             }, preferredPath, false, cancellationToken));
         }
 
-        public Task CommitAsync(LocalChangesViewModel screen, GitRepository repository, string message, bool amend, GitWorktreeStatus expectedStatus, LocalizedText operationName)
+        public Task CommitAsync(LocalChangesViewModel screen, GitRepository repository, string message, bool amend, GitWorktreeStatus expectedStatus, Task<string> pushAddresses, LocalizedText operationName)
         {
             return EnqueueAsync(screen, repository, operationName, async cancellationToken =>
             {
@@ -196,7 +196,7 @@ namespace Bough.App.Presenters
                     screen.ClearCommittedDraft(repository, message, amend);
                     return true;
                 }, null, false, cancellationToken);
-                screen.ApplyCommitResult(repository, result.CommitHash, result.ReadError);
+                screen.ApplyCommitResult(repository, result.CommitHash, pushAddresses, result.ReadError);
             });
         }
 

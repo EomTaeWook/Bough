@@ -79,48 +79,6 @@ namespace Bough.App.Presenters
             await RefreshAsync(cancellationToken, propagateReadError);
         }
 
-        public async Task<bool> ExecuteRequestAsync(RemoteOperationRequest request)
-        {
-            ArgumentNullException.ThrowIfNull(request);
-            await SetRepositoryAsync(request.Repository);
-            if (_model.RemoteState == null)
-            {
-                _model.LastOperationOutcome = RemoteOperationOutcome.Failed;
-                return false;
-            }
-
-            if (request.Kind != RemoteOperationKind.Fetch)
-            {
-                if (_model.RemoteState.BranchName != request.LocalBranch)
-                {
-                    _model.SetLocalizedStatusText(new LocalizedText("RemoteRequestedBranchChanged", request.LocalBranch, _model.RemoteState.BranchName));
-                    _model.LastOperationOutcome = RemoteOperationOutcome.Failed;
-                    return false;
-                }
-            }
-
-            if (request.Kind == RemoteOperationKind.Fetch)
-            {
-                _model.SelectedRemote = request.Remote;
-                _model.Prune = request.Prune;
-                return await FetchAsync(request.FetchAll);
-            }
-            if (request.Kind == RemoteOperationKind.Pull)
-            {
-                return await PullAsync(request.PullStrategy, request.Remote, request.RemoteBranch, request.IncludeSubmodules);
-            }
-
-            if (await PrepareUpstreamPushAsync(request.Remote, request.RemoteBranch) == false)
-            {
-                if (_model.LastOperationOutcome == RemoteOperationOutcome.None)
-                {
-                    _model.LastOperationOutcome = RemoteOperationOutcome.Failed;
-                }
-                return false;
-            }
-            return await PushAsync(request.Remote, request.RemoteBranch, request.PushTargetConfirmed);
-        }
-
         public void InvalidatePendingRequests()
         {
             _requestVersion++;
@@ -426,11 +384,21 @@ namespace Bough.App.Presenters
             }, cancellationToken);
         }
 
-        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedCommitHash = null)
+        public Task<string> GetPushAddressesAsync(GitRepository repository, string remote)
+        {
+            return Task.Run(() => _service.GetPushAddressesAsync(repository, remote));
+        }
+
+        public Task<string> GetUpstreamPushAddressesAsync(GitRepository repository)
+        {
+            return Task.Run(() => _service.GetUpstreamPushAddressesAsync(repository));
+        }
+
+        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)
         {
             return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
-                bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedCommitHash, token);
+                bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedPushAddresses, expectedCommitHash, token);
                 if (pushed == false)
                 {
                     return new OperationExecutionResult(new LocalizedText("RemotePushNoNewCommits"), RemoteOperationOutcome.NoNewCommits);

@@ -96,6 +96,8 @@ namespace Bough.App.Views
             LocalizedText failure = null;
             // The push failure stays while the tags are read again, because that read can fail too.
             LocalizedText pushFailure = null;
+            // After a failed push the user chooses the tag again, because the new list can start with another tag.
+            bool chooseAgain = false;
             Task<LocalizedText> operation = null;
             Task<GitTagPushCandidates> candidateLookup = null;
             GitTagPushCandidates candidates = null;
@@ -146,6 +148,7 @@ namespace Bough.App.Views
                     currentFailure = new LocalizedText("ReferenceSwitchMenuRepositoryChanged");
                     valid = false;
                 }
+                bool canChooseTag = valid;
                 if (tags.SelectedIndex < 0)
                 {
                     valid = false;
@@ -188,6 +191,7 @@ namespace Bough.App.Views
                 {
                     progress.Text = stringHelper.Format("TagPushCandidatesLoading", remotes.SelectedItem as string);
                     valid = false;
+                    canChooseTag = false;
                 }
                 if (running == true)
                 {
@@ -199,10 +203,11 @@ namespace Bough.App.Views
                         }
                     }
                     valid = false;
+                    canChooseTag = false;
                 }
                 progress.IsVisible = string.IsNullOrEmpty(progress.Text) == false;
                 push.IsEnabled = valid;
-                tags.IsEnabled = valid;
+                tags.IsEnabled = canChooseTag;
                 if (selectedTag != null)
                 {
                     tags.IsEnabled = false;
@@ -273,7 +278,10 @@ namespace Bough.App.Views
                     {
                         localTags = result.Tags.ToArray();
                         tags.ItemsSource = localTags.Select(tag => tag.Name).ToArray();
-                        tags.SelectedIndex = 0;
+                        if (chooseAgain == false)
+                        {
+                            tags.SelectedIndex = 0;
+                        }
                     }
                 }
                 catch (Exception exception)
@@ -373,6 +381,7 @@ namespace Bough.App.Views
                     dialog.Close(true);
                     return;
                 }
+                chooseAgain = true;
                 await LoadCandidatesAsync();
             };
             dialog.Closing += delegate(object sender, WindowClosingEventArgs eventArgs)

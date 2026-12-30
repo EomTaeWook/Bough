@@ -519,16 +519,27 @@ namespace Bough.Core.Git
             return new GitException("ReferenceTrackingBranchDeleteFailed", null, branch.FullName, removed.Error.Trim());
         }
 
-        // Pushes to exactly this address. A plain address could still be redirected by a pushInsteadOf rule,
-        // which Git does not apply to the explicit push address of a remote. The remote exists for this command only,
-        // and its name is new each time because Git would also push to the addresses of a saved remote with the same name.
+        // Pushes to exactly this address, also when the Git settings change meanwhile. The remote and the alias of the address
+        // exist for this command only. Their name is new each time, so no saved remote or address rule can match it,
+        // and Git replaces the alias just once.
         private Task<GitCommandResult> PushToAddressAsync(GitRepository repository, string pushUrl, string[] options, string referenceMapping, CancellationToken cancellationToken)
         {
             string temporaryName = $"bough-{Guid.NewGuid():N}";
+            // Git ends the name of a -c setting at the first equals sign, so the alias stands for the part before it only.
+            string aliasedPart = pushUrl;
+            string remainder = string.Empty;
+            int separator = pushUrl.IndexOf('=');
+            if (separator >= 0)
+            {
+                aliasedPart = pushUrl[..separator];
+                remainder = pushUrl[separator..];
+            }
+            string alias = $"{temporaryName}:";
             List<string> arguments = new()
             {
-                "-c", $"remote.{temporaryName}.url={pushUrl}",
-                "-c", $"remote.{temporaryName}.pushurl={pushUrl}",
+                "-c", $"url.{aliasedPart}.insteadOf={alias}",
+                "-c", $"remote.{temporaryName}.url={alias}{remainder}",
+                "-c", $"remote.{temporaryName}.pushurl={alias}{remainder}",
                 "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no"
             };
             arguments.AddRange(options);

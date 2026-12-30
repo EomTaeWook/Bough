@@ -1187,8 +1187,33 @@ namespace Bough.Core.Git
             return new GitRemoteMessage(key, match.Groups["value"].Value);
         }
 
-        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, string expectedCommitHash = null, CancellationToken cancellationToken = default)
+        // The addresses that a push to this remote uses, one on each line, after the address rules of the Git settings.
+        public async Task<string> GetPushAddressesAsync(GitRepository repository, string remoteName, CancellationToken cancellationToken = default)
         {
+            ArgumentNullException.ThrowIfNull(repository);
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "remote", "get-url", "--push", "--all", "--", remoteName }, true, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, remoteName, result.Error.Trim());
+            }
+            return result.Output;
+        }
+
+        // Returns null when the current branch has no upstream.
+        public async Task<string> GetUpstreamPushAddressesAsync(GitRepository repository, CancellationToken cancellationToken = default)
+        {
+            GitRemoteState state = await GetStateAsync(repository, cancellationToken);
+            if (state.HasUpstream == false)
+            {
+                return null;
+            }
+            return await GetPushAddressesAsync(repository, state.UpstreamRemote, cancellationToken);
+        }
+
+        // expectedPushAddresses is what GetPushAddressesAsync returned when the user asked for this push.
+        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, string expectedPushAddresses, string expectedCommitHash = null, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(expectedPushAddresses);
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
             if (current.IsDetached == true)
             {
@@ -1229,6 +1254,12 @@ namespace Bough.Core.Git
             if (firstPush == true)
             {
                 arguments = new string[] { "push", "--set-upstream", remote, refspec };
+            }
+            // Earlier work can run before this push. This is the last step before it, so that the commits do not go to another server.
+            string pushAddresses = await GetPushAddressesAsync(repository, remote, cancellationToken);
+            if (pushAddresses != expectedPushAddresses)
+            {
+                throw new GitException("TagPushUrlChanged", null, remote);
             }
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, arguments, true, cancellationToken);
             if (result.ExitCode != 0)

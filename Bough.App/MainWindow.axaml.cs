@@ -651,7 +651,7 @@ namespace Bough.App
             CompleteInternalDialog();
         }
 
-        private Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion, string commitHash)
+        private Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion, string commitHash, string expectedPushAddresses)
         {
             if (_mainWindowClosed == true)
             {
@@ -673,7 +673,7 @@ namespace Bough.App
             {
                 return Task.FromResult(false);
             }
-            return RemoteOperationsPanel.PushAfterCommitAsync(repository, repositoryRequestVersion, commitHash);
+            return RemoteOperationsPanel.PushAfterCommitAsync(repository, repositoryRequestVersion, commitHash, expectedPushAddresses);
         }
 
         private void OnRemoteDialogOpening()

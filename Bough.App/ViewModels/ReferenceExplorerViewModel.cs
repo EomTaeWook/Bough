@@ -729,18 +729,20 @@ namespace Bough.App.ViewModels
                 return null;
             }
 
+            int bindingVersion = _referenceBindingVersion;
             try
             {
                 GitRemoteBranchDeletionPreview preview = await _mutationPresenter.GetRemoteBranchDeletionPreviewAsync(_repository, branch);
-                if (CanRunMenuAction(repositoryRoot) == false)
+                if (bindingVersion != _referenceBindingVersion)
                 {
+                    // The user has left this repository, even if it is open again by now.
                     return null;
                 }
                 return preview;
             }
             catch (Exception exception)
             {
-                if (CanRunMenuAction(repositoryRoot) == false)
+                if (bindingVersion != _referenceBindingVersion)
                 {
                     return null;
                 }
