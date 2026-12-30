@@ -25,6 +25,17 @@ namespace Bough.Core.Git
             return await RunWithExecutableAsync(_executableSettings.ExecutablePath, workingDirectory, arguments, allowFailure, cancellationToken);
         }
 
+        // For questions that Git answers with exit code 1 when there is nothing to find. Any other code is a failure to read.
+        public async Task<GitCommandResult> RunQueryAsync(string workingDirectory, IEnumerable<string> arguments, CancellationToken cancellationToken = default)
+        {
+            GitCommandResult result = await RunAsync(workingDirectory, arguments, true, cancellationToken);
+            if (result.ExitCode != 0 && result.ExitCode != 1)
+            {
+                throw CreateFailure(result);
+            }
+            return result;
+        }
+
         public Task<GitCommandResult> RunWithExecutableAsync(string executablePath, string workingDirectory, IEnumerable<string> arguments, bool allowFailure = false, CancellationToken cancellationToken = default)
         {
             return RunCoreAsync(executablePath, workingDirectory, arguments, null, allowFailure, cancellationToken, null);
@@ -142,6 +153,9 @@ namespace Bough.Core.Git
             }
 
             using GitProcessGroup processGroup = new(process);
+            using CancellationTokenSource reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Task<string> outputTask = null;
+            Task<string> errorTask = null;
             bool finished = false;
             try
             {
@@ -152,15 +166,14 @@ namespace Bough.Core.Git
                     process.StandardInput.Close();
                 }
 
-                Task<string> outputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-                Task<string> errorTask;
+                outputTask = process.StandardOutput.ReadToEndAsync(reading.Token);
                 if (standardErrorProgress == null)
                 {
-                    errorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+                    errorTask = process.StandardError.ReadToEndAsync(reading.Token);
                 }
                 else
                 {
-                    errorTask = ReadErrorWithProgressAsync(process.StandardError, standardErrorProgress, cancellationToken);
+                    errorTask = ReadErrorWithProgressAsync(process.StandardError, standardErrorProgress, reading.Token);
                 }
 
                 if (standardInput != null)
@@ -179,13 +192,7 @@ namespace Bough.Core.Git
                 {
                     if (result.ExitCode != 0)
                     {
-                        string error = result.Error.Trim();
-                        if (error.Length == 0)
-                        {
-                            throw new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
-                        }
-
-                        throw new GitException(error);
+                        throw CreateFailure(result);
                     }
                 }
 
@@ -196,7 +203,32 @@ namespace Bough.Core.Git
                 if (finished == false)
                 {
                     await processGroup.StopAsync();
+                    await StopReadingAsync(reading, outputTask, errorTask);
                 }
+            }
+        }
+
+        private static GitException CreateFailure(GitCommandResult result)
+        {
+            string error = result.Error.Trim();
+            if (error.Length == 0)
+            {
+                return new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
+            }
+            return new GitException(error);
+        }
+
+        // Waits until the output is no longer read. The caller still reports why Git was stopped, not a failure of the reading.
+        private static async Task StopReadingAsync(CancellationTokenSource reading, Task outputTask, Task errorTask)
+        {
+            reading.Cancel();
+            if (outputTask != null)
+            {
+                await outputTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            if (errorTask != null)
+            {
+                await errorTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
 
@@ -287,12 +319,12 @@ namespace Bough.Core.Git
             }
 
             using GitProcessGroup processGroup = new(process);
+            using CancellationTokenSource reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             Task<string> standardErrorTask = null;
             bool finished = false;
-            bool operationFailed = false;
             try
             {
-                standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
+                standardErrorTask = process.StandardError.ReadToEndAsync(reading.Token);
                 using MemoryStream output = new();
                 byte[] buffer = new byte[81920];
                 int count;
@@ -322,33 +354,12 @@ namespace Bough.Core.Git
 
                 return output.ToArray();
             }
-            catch
-            {
-                operationFailed = true;
-                throw;
-            }
             finally
             {
-                try
+                if (finished == false)
                 {
-                    if (finished == false)
-                    {
-                        await processGroup.StopAsync();
-                    }
-                }
-                finally
-                {
-                    if (standardErrorTask != null)
-                    {
-                        try
-                        {
-                            await standardErrorTask;
-                        }
-                        catch (Exception) when (operationFailed == true)
-                        {
-                            // Preserve the operation error after observing the reader completion.
-                        }
-                    }
+                    await processGroup.StopAsync();
+                    await StopReadingAsync(reading, null, standardErrorTask);
                 }
             }
         }

@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -133,6 +134,21 @@ namespace Bough.App.Infrastructure.Updates
             ValidateBundle(bundle, Environment.Version);
         }
 
+        internal override void ShowFailure(string message)
+        {
+            ProcessStartInfo start = new("/usr/bin/osascript");
+            start.UseShellExecute = false;
+            start.ArgumentList.Add("-e");
+            start.ArgumentList.Add("on run arguments");
+            start.ArgumentList.Add("-e");
+            start.ArgumentList.Add("display alert \"Bough\" message (item 1 of arguments) as critical");
+            start.ArgumentList.Add("-e");
+            start.ArgumentList.Add("end run");
+            start.ArgumentList.Add(message);
+            using Process alert = Process.Start(start);
+            alert?.WaitForExit();
+        }
+
         protected override async Task InstallAndRestartAsync(ApplicationUpdateInstallManifest manifest, string directory)
         {
             string installedBundle = GetInstalledBundle(manifest.InstallPath);
@@ -183,7 +199,6 @@ namespace Bough.App.Infrastructure.Updates
             catch (Exception exception)
             {
                 string failureCode = "AppUpdateCoreReplaceFailed";
-                Exception failure = exception;
                 if (originalMoved == true)
                 {
                     if (replacementMoved == true)
@@ -203,25 +218,26 @@ namespace Bough.App.Infrastructure.Updates
                     }
                     catch (Exception restorationException)
                     {
-                        failureCode = "AppUpdateCoreRollbackFailed";
-                        failure = new AggregateException(exception, restorationException);
+                        if (backup != null)
+                        {
+                            throw new ApplicationUpdateException(RollbackFailedCode, new AggregateException(exception, restorationException), backup, installedBundle);
+                        }
+                        // The original is back in its place, but its content could not be confirmed.
+                        throw new ApplicationUpdateException(ReopenFailedCode, new AggregateException(exception, restorationException), installedBundle);
                     }
                 }
-                if (failureCode != "AppUpdateCoreRollbackFailed")
+                try
                 {
-                    try
-                    {
-                        await VerifyBundleHashAsync(installedBundle, manifest.InstalledBundleSha256).ConfigureAwait(false);
-                        ValidatePlainFile(manifest.InstallPath);
-                        await VerifyHashAsync(manifest.InstallPath, manifest.InstalledSha256, CancellationToken.None).ConfigureAwait(false);
-                        StartInstalled(manifest, directory, failureCode);
-                    }
-                    catch (Exception restartException)
-                    {
-                        failure = new AggregateException(failure, restartException);
-                    }
+                    await VerifyBundleHashAsync(installedBundle, manifest.InstalledBundleSha256).ConfigureAwait(false);
+                    ValidatePlainFile(manifest.InstallPath);
+                    await VerifyHashAsync(manifest.InstallPath, manifest.InstalledSha256, CancellationToken.None).ConfigureAwait(false);
+                    StartInstalled(manifest, directory, failureCode);
                 }
-                throw new ApplicationUpdateException(failureCode, failure, Array.Empty<object>());
+                catch (Exception restartException)
+                {
+                    throw new ApplicationUpdateException(ReopenFailedCode, new AggregateException(exception, restartException), installedBundle);
+                }
+                throw new ApplicationUpdateException(failureCode, exception, Array.Empty<object>());
             }
             finally
             {

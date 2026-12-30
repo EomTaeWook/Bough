@@ -9,9 +9,14 @@ namespace Bough.App.Infrastructure.Updates
 {
     public class WindowsApplicationUpdateInstaller : ApplicationUpdateInstaller
     {
+        private const uint _errorIcon = 0x10;
+
         public WindowsApplicationUpdateInstaller(ApplicationUpdateEnvironment environment) : base(environment)
         {
         }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern int MessageBoxW(IntPtr owner, string text, string caption, uint type);
 
         internal override string CandidateFileName { get { return "verified.exe"; } }
         protected override string HelperFileName { get { return "helper.exe"; } }
@@ -23,6 +28,11 @@ namespace Bough.App.Infrastructure.Updates
                 return true;
             }
             return name == "Bough.exe";
+        }
+
+        internal override void ShowFailure(string message)
+        {
+            _ = MessageBoxW(IntPtr.Zero, message, "Bough", _errorIcon);
         }
 
         protected override string GetPlatformBlockedCode()
@@ -84,7 +94,6 @@ namespace Bough.App.Infrastructure.Updates
             catch (Exception exception)
             {
                 string failureCode = "AppUpdateCoreReplaceFailed";
-                Exception failure = exception;
                 if (replaced == true)
                 {
                     failureCode = "AppUpdateLaunchFailed";
@@ -95,24 +104,20 @@ namespace Bough.App.Infrastructure.Updates
                     }
                     catch (Exception restorationException)
                     {
-                        failureCode = "AppUpdateCoreRollbackFailed";
-                        failure = new AggregateException(exception, restorationException);
+                        throw new ApplicationUpdateException(RollbackFailedCode, new AggregateException(exception, restorationException), backup, manifest.InstallPath);
                     }
                 }
-                if (failureCode != "AppUpdateCoreRollbackFailed")
+                try
                 {
-                    try
-                    {
-                        ValidatePlainFile(manifest.InstallPath);
-                        await VerifyHashAsync(manifest.InstallPath, manifest.InstalledSha256, CancellationToken.None).ConfigureAwait(false);
-                        StartInstalled(manifest, directory, failureCode);
-                    }
-                    catch (Exception restartException)
-                    {
-                        failure = new AggregateException(failure, restartException);
-                    }
+                    ValidatePlainFile(manifest.InstallPath);
+                    await VerifyHashAsync(manifest.InstallPath, manifest.InstalledSha256, CancellationToken.None).ConfigureAwait(false);
+                    StartInstalled(manifest, directory, failureCode);
                 }
-                throw new ApplicationUpdateException(failureCode, failure, Array.Empty<object>());
+                catch (Exception restartException)
+                {
+                    throw new ApplicationUpdateException(ReopenFailedCode, new AggregateException(exception, restartException), manifest.InstallPath);
+                }
+                throw new ApplicationUpdateException(failureCode, exception, Array.Empty<object>());
             }
             finally
             {

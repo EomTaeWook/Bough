@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -95,10 +96,13 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository, GitSubmodule> SubmoduleOpenRequested;
         public event Action<GitRepository, string> TagPushCompleted;
         public event Action<LocalizedText> ActionCompleted;
+        public event Action<LocalizedText> EarlierActionFailed;
         public event Action<LocalizedText> ActionFailed;
         // Carries the action's own result and the message that also explains the failed read.
         public event Action<LocalizedText, LocalizedText> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
+        // The commit that the screen shows as current. Empty while it is unknown or the branch has no commit.
+        public string HeadCommitHash { get; private set; } = string.Empty;
         internal int ReferenceBindingVersion { get { return _referenceBindingVersion; } }
         public StringHelper Strings { get { return _stringHelper; } }
 
@@ -487,6 +491,7 @@ namespace Bough.App.ViewModels
                 string selectedKey = SelectedTreeNode?.Key;
                 ClearItems();
                 CurrentBranch = snapshot.CurrentBranch;
+                HeadCommitHash = snapshot.HeadCommitHash;
                 foreach (GitLocalBranch branch in snapshot.Branches) { _branches.Add(branch); }
                 foreach (GitRemote remote in snapshot.Remotes) { _remotes.Add(remote); }
                 foreach (GitTag tag in snapshot.Tags) { _tags.Add(tag); }
@@ -596,12 +601,12 @@ namespace Bough.App.ViewModels
                         ReferenceRefreshRequired?.Invoke(repository.RootPath);
                     }
                 }
-                if (IsCurrentRepository(repository.RootPath) == false)
+                if (IsCurrentBinding(repository.RootPath, bindingVersion) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(repository.RootPath, error);
+                    }
                     return mutationSucceeded;
                 }
                 if (mutationSucceeded)
@@ -634,6 +639,43 @@ namespace Bough.App.ViewModels
             }
             StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             return string.Equals(_repository.RootPath, repositoryRoot, comparison);
+        }
+
+        private bool IsCurrentBinding(string repositoryRoot, int bindingVersion)
+        {
+            if (IsCurrentRepository(repositoryRoot) == false)
+            {
+                return false;
+            }
+            return bindingVersion == _referenceBindingVersion;
+        }
+
+        private bool IsCurrentMutation(string repositoryRoot, int bindingVersion, int request)
+        {
+            if (IsCurrentBinding(repositoryRoot, bindingVersion) == false)
+            {
+                return false;
+            }
+            return request == _referenceMutationRequest;
+        }
+
+        private bool IsCurrentBranchChange(string repositoryRoot, int bindingVersion, int operation)
+        {
+            if (IsCurrentBinding(repositoryRoot, bindingVersion) == false)
+            {
+                return false;
+            }
+            return operation == _branchChangeVersion;
+        }
+
+        // A newer action or another repository owns the status here, so the main window keeps this failure until the user closes it.
+        private void ReportEarlierFailure(string repositoryRoot, Exception exception)
+        {
+            if (exception is OperationCanceledException)
+            {
+                return;
+            }
+            EarlierActionFailed?.Invoke(new LocalizedText("EarlierActionFailed", Path.GetFileName(repositoryRoot), new LocalizedText(exception)));
         }
 
         public bool IsRemoteDefaultBranch(GitRemoteBranch branch)
@@ -706,28 +748,12 @@ namespace Bough.App.ViewModels
                     mutationSucceeded = true;
                     try
                     {
-                        if (IsCurrentRepository(repository.RootPath) == false)
-                        {
-                            return true;
-                        }
-                        if (bindingVersion != _referenceBindingVersion)
-                        {
-                            return true;
-                        }
-                        if (request != _referenceMutationRequest)
+                        if (IsCurrentMutation(repository.RootPath, bindingVersion, request) == false)
                         {
                             return true;
                         }
                         bool refreshed = await RefreshAfterActionAsync(bindingVersion);
-                        if (IsCurrentRepository(repository.RootPath) == false)
-                        {
-                            return true;
-                        }
-                        if (bindingVersion != _referenceBindingVersion)
-                        {
-                            return true;
-                        }
-                        if (request != _referenceMutationRequest)
+                        if (IsCurrentMutation(repository.RootPath, bindingVersion, request) == false)
                         {
                             return true;
                         }
@@ -757,16 +783,12 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (IsCurrentRepository(repository.RootPath) == false)
+                if (IsCurrentMutation(repository.RootPath, bindingVersion, request) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return mutationSucceeded;
-                }
-                if (request != _referenceMutationRequest)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(repository.RootPath, exception);
+                    }
                     return mutationSucceeded;
                 }
                 if (mutationSucceeded)
@@ -782,16 +804,9 @@ namespace Bough.App.ViewModels
                 {
                     // Keep the original mutation error when the recovery read also fails.
                 }
-                if (IsCurrentRepository(repository.RootPath) == false)
+                if (IsCurrentMutation(repository.RootPath, bindingVersion, request) == false)
                 {
-                    return false;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return false;
-                }
-                if (request != _referenceMutationRequest)
-                {
+                    ReportEarlierFailure(repository.RootPath, exception);
                     return false;
                 }
                 SetFailureStatusMessage(new LocalizedText(exception));
@@ -962,15 +977,7 @@ namespace Bough.App.ViewModels
                     completed = result;
                     try
                     {
-                        if (IsCurrentRepository(request.RepositoryRoot) == false)
-                        {
-                            return true;
-                        }
-                        if (bindingVersion != _referenceBindingVersion)
-                        {
-                            return true;
-                        }
-                        if (operation != _referenceMutationRequest)
+                        if (IsCurrentMutation(request.RepositoryRoot, bindingVersion, operation) == false)
                         {
                             return true;
                         }
@@ -982,15 +989,7 @@ namespace Bough.App.ViewModels
                         }
                         _repository = result.Repository;
                         bool refreshed = await RefreshAfterActionAsync(bindingVersion);
-                        if (IsCurrentRepository(request.RepositoryRoot) == false)
-                        {
-                            return true;
-                        }
-                        if (bindingVersion != _referenceBindingVersion)
-                        {
-                            return true;
-                        }
-                        if (operation != _referenceMutationRequest)
+                        if (IsCurrentMutation(request.RepositoryRoot, bindingVersion, operation) == false)
                         {
                             return true;
                         }
@@ -1020,16 +1019,12 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (IsCurrentRepository(request.RepositoryRoot) == false)
+                if (IsCurrentMutation(request.RepositoryRoot, bindingVersion, operation) == false)
                 {
-                    return completed != null;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return completed != null;
-                }
-                if (operation != _referenceMutationRequest)
-                {
+                    if (completed == null)
+                    {
+                        ReportEarlierFailure(request.RepositoryRoot, exception);
+                    }
                     return completed != null;
                 }
                 if (completed != null)
@@ -1046,16 +1041,9 @@ namespace Bough.App.ViewModels
                 {
                     // Keep the original mutation error when the recovery read also fails.
                 }
-                if (IsCurrentRepository(request.RepositoryRoot) == false)
+                if (IsCurrentMutation(request.RepositoryRoot, bindingVersion, operation) == false)
                 {
-                    return false;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return false;
-                }
-                if (operation != _referenceMutationRequest)
-                {
+                    ReportEarlierFailure(request.RepositoryRoot, exception);
                     return false;
                 }
                 SetFailureStatusMessage(new LocalizedText(exception));
@@ -1351,20 +1339,35 @@ namespace Bough.App.ViewModels
             }
         }
 
-        public async Task<bool> CreateBranchFromSectionAsync(string repositoryRoot, string name)
+        public async Task<bool> CreateBranchFromSectionAsync(string repositoryRoot, string commitHash, string name)
+        {
+            if (CanCreateFromSection(repositoryRoot, commitHash) == false)
+            {
+                return false;
+            }
+            return await RunBranchChangeAsync(
+                (requested, operationName, runAndApply) => _mutationPresenter.CreateBranchAsync(requested, name, commitHash, operationName, runAndApply),
+                new LocalizedText("ReferenceBranchCreatedAndSwitched", name), name);
+        }
+
+        // The commit is the one that was current when the user opened the menu, even if it has changed since.
+        private bool CanCreateFromSection(string repositoryRoot, string commitHash)
         {
             if (CanRunMenuAction(repositoryRoot) == false)
             {
                 return false;
             }
-            return await RunBranchChangeAsync(
-                (requested, operationName, runAndApply) => _mutationPresenter.CreateBranchAsync(requested, name, operationName, runAndApply),
-                new LocalizedText("ReferenceBranchCreatedAndSwitched", name), name);
+            if (string.IsNullOrEmpty(commitHash) == true)
+            {
+                ReportBranchSwitchFailure(new LocalizedText("ReferenceStartCommitNotFound", "HEAD"));
+                return false;
+            }
+            return true;
         }
 
-        public async Task<bool> CreateTagFromSectionAsync(string repositoryRoot, string name)
+        public async Task<bool> CreateTagFromSectionAsync(string repositoryRoot, string commitHash, string name)
         {
-            if (CanRunMenuAction(repositoryRoot) == false)
+            if (CanCreateFromSection(repositoryRoot, commitHash) == false)
             {
                 return false;
             }
@@ -1373,7 +1376,7 @@ namespace Bough.App.ViewModels
             string operationName = $"{_stringHelper.GetString("ReferenceCreateTag")} {name}";
             LocalizedText success = new("ReferenceLocalTagCreated", name.Trim());
             return await QueueBranchDeletionAsync(repository, success,
-                applyResult => _mutationPresenter.CreateTagAsync(repository, name, operationName, applyResult),
+                applyResult => _mutationPresenter.CreateTagAsync(repository, name, commitHash, operationName, applyResult),
                 "ReferenceTagRefreshFailed");
         }
 
@@ -1410,12 +1413,12 @@ namespace Bough.App.ViewModels
                         ReferenceRefreshRequired?.Invoke(requestedRepository.RootPath);
                     }
                 }
-                if (IsCurrentRepository(requestedRepository.RootPath) == false)
+                if (IsCurrentBinding(requestedRepository.RootPath, bindingVersion) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(requestedRepository.RootPath, error);
+                    }
                     return mutationSucceeded;
                 }
                 if (mutationSucceeded)
@@ -1449,7 +1452,6 @@ namespace Bough.App.ViewModels
                 return false;
             }
 
-            StringComparison pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             int operation = ++_branchChangeVersion;
             bool mutationSucceeded = false;
             bool snapshotPublished = false;
@@ -1463,37 +1465,13 @@ namespace Bough.App.ViewModels
             {
                 GitRepository updated = await action();
                 mutationSucceeded = true;
-                if (operation != _branchChangeVersion)
-                {
-                    return true;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return true;
-                }
-                if (_repository == null)
-                {
-                    return true;
-                }
-                if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
+                if (IsCurrentBranchChange(original.RootPath, bindingVersion, operation) == false)
                 {
                     return true;
                 }
                 _repository = updated;
                 bool refreshed = await RefreshAfterActionAsync(bindingVersion);
-                if (operation != _branchChangeVersion)
-                {
-                    return true;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return true;
-                }
-                if (_repository == null)
-                {
-                    return true;
-                }
-                if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
+                if (IsCurrentBranchChange(original.RootPath, bindingVersion, operation) == false)
                 {
                     return true;
                 }
@@ -1521,20 +1499,12 @@ namespace Bough.App.ViewModels
                         error = gitException.InnerException ?? gitException;
                     }
                 }
-                if (operation != _branchChangeVersion)
+                if (IsCurrentBranchChange(original.RootPath, bindingVersion, operation) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return mutationSucceeded;
-                }
-                if (_repository == null)
-                {
-                    return mutationSucceeded;
-                }
-                if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(original.RootPath, error);
+                    }
                     return mutationSucceeded;
                 }
                 if (mutationSucceeded)
@@ -1543,20 +1513,9 @@ namespace Bough.App.ViewModels
                     return true;
                 }
                 bool refreshed = await RefreshAfterActionAsync(bindingVersion);
-                if (operation != _branchChangeVersion)
+                if (IsCurrentBranchChange(original.RootPath, bindingVersion, operation) == false)
                 {
-                    return false;
-                }
-                if (bindingVersion != _referenceBindingVersion)
-                {
-                    return false;
-                }
-                if (_repository == null)
-                {
-                    return false;
-                }
-                if (string.Equals(_repository.RootPath, original.RootPath, pathComparison) == false)
-                {
+                    ReportEarlierFailure(original.RootPath, error);
                     return false;
                 }
                 object currentBranch = GetCurrentBranchText();
@@ -1629,6 +1588,7 @@ namespace Bough.App.ViewModels
             _treeRoots.Clear();
             SelectedTreeNode = null;
             CurrentBranch = string.Empty;
+            HeadCommitHash = string.Empty;
             NotifyEmptyStates();
         }
 

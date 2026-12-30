@@ -5,7 +5,7 @@ namespace Bough.Core.Git.Models
 {
     public class GitConflictFile
     {
-        public GitConflictFile(string relativePath, string workingText, string baseText, string oursText, string theirsText, string oursSource, string theirsSource, string originalContentHash, bool hasUtf8Bom, string[] indexStages,
+        public GitConflictFile(string relativePath, string workingText, string baseText, string oursText, string theirsText, string oursRevision, string theirsRevision, string originalContentHash, bool hasUtf8Bom, string[] indexStages,
             bool hasOurs = true, bool hasTheirs = true, bool workingFileExists = true)
         {
             RelativePath = relativePath;
@@ -13,8 +13,8 @@ namespace Bough.Core.Git.Models
             BaseText = baseText;
             OursText = oursText;
             TheirsText = theirsText;
-            OursSource = oursSource;
-            TheirsSource = theirsSource;
+            OursRevision = oursRevision;
+            TheirsRevision = theirsRevision;
             OriginalContentHash = originalContentHash;
             HasUtf8Bom = hasUtf8Bom;
             IndexStages = Array.AsReadOnly((string[])indexStages.Clone());
@@ -33,9 +33,10 @@ namespace Bough.Core.Git.Models
 
         public string TheirsText { get; }
 
-        public string OursSource { get; }
+        public string OursRevision { get; }
 
-        public string TheirsSource { get; }
+        // Null when only the index holds the incoming text.
+        public string TheirsRevision { get; }
 
         public string OriginalContentHash { get; }
 

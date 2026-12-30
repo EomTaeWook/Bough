@@ -58,6 +58,8 @@ namespace Bough.App.ViewModels.Models
             _candidateName = remote.SelectedUserName;
         }
 
+        // The last result of an action on this account, kept so that it can be shown again in another language.
+        public GitSettingsDisplayResult DisplayResult { get; internal set; }
         public string RemoteName { get; }
         public string FetchUrl { get; }
         public string PushUrl { get; }

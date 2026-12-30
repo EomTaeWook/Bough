@@ -3,7 +3,7 @@ using Bough.App.Localization;
 
 namespace Bough.App.ViewModels.Models
 {
-    public class ConflictFileItem
+    public class ConflictFileItem : ViewModelBase
     {
         private readonly StringHelper _stringHelper;
 

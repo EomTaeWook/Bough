@@ -525,20 +525,14 @@ namespace Bough.App.Views
 
         private static void ShowDisplayResult(GitSettingsViewModel viewModel)
         {
-            ShowDisplayResult(viewModel, viewModel.StatusResult);
-            if (ReferenceEquals(viewModel.StatusResult, viewModel.DisplayResult) == false)
+            foreach (GitSettingsDisplayResult result in viewModel.GetShownResults())
             {
-                ShowDisplayResult(viewModel, viewModel.DisplayResult);
+                ShowDisplayResult(viewModel, result);
             }
         }
 
         private static void ShowDisplayResult(GitSettingsViewModel viewModel, GitSettingsDisplayResult result)
         {
-            if (result == null)
-            {
-                return;
-            }
-
             string message = string.Empty;
             if (result.Error != null)
             {

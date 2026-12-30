@@ -34,6 +34,15 @@ namespace Bough.App.Presenters
             {
                 return;
             }
+            // Pressing Enter twice asks for the same name again, which could only fail after the first request succeeds.
+            if (ProcessingName == name)
+            {
+                return;
+            }
+            if (_requests.Contains(name) == true)
+            {
+                return;
+            }
             _requests.Add(name);
             StateChanged?.Invoke();
             if (_consumerTask.IsCompleted)

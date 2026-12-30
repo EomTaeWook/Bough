@@ -1,13 +1,12 @@
 using System;
 using System.IO;
-using System.Text.Json;
 using Bough.Core.Internals;
 
 namespace Bough.Core.Git
 {
     public class GitExecutableSettings
     {
-        private readonly string _filePath;
+        private readonly UserSettingsFile _file;
         private readonly object _saveLock = new();
         private string _configuredPath;
         private GitPullStrategy _defaultPullStrategy;
@@ -25,8 +24,8 @@ namespace Bough.Core.Git
 
         public GitExecutableSettings(string filePath)
         {
-            _filePath = filePath;
-            GitExecutableState state = LoadState();
+            _file = new UserSettingsFile(filePath);
+            GitExecutableState state = _file.Read<GitExecutableState>();
             _configuredPath = state.Path ?? string.Empty;
             _defaultPullStrategy = NormalizePullStrategy(state.DefaultPullStrategy);
             _defaultPullIncludesSubmodules = state.DefaultPullIncludesSubmodules;
@@ -35,6 +34,7 @@ namespace Bough.Core.Git
             _pushAfterCommit = state.PushAfterCommit;
         }
 
+        public UserSettingsFile SettingsFile { get { return _file; } }
         public string ConfiguredPath { get { return _configuredPath; } }
         public GitPullStrategy DefaultPullStrategy { get { return _defaultPullStrategy; } }
         public bool DefaultPullIncludesSubmodules { get { return _defaultPullIncludesSubmodules; } }
@@ -75,15 +75,9 @@ namespace Bough.Core.Git
                 throw new GitException("GitExecutableAbsolutePathRequired", null, selectedPath);
             }
 
-            string directory = Path.GetDirectoryName(_filePath);
-            if (directory == null)
-            {
-                throw new GitException("GitExecutableSettingsPathInvalid", null, _filePath);
-            }
-
             lock (_saveLock)
             {
-                SaveState(directory, selectedPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
+                SaveState(selectedPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
                 _configuredPath = selectedPath;
             }
         }
@@ -95,15 +89,9 @@ namespace Bough.Core.Git
                 throw new ArgumentOutOfRangeException(nameof(strategy), strategy, null);
             }
 
-            string directory = Path.GetDirectoryName(_filePath);
-            if (directory == null)
-            {
-                throw new GitException("GitExecutableSettingsPathInvalid", null, _filePath);
-            }
-
             lock (_saveLock)
             {
-                SaveState(directory, _configuredPath, strategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
+                SaveState(_configuredPath, strategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
                 _defaultPullStrategy = strategy;
             }
         }
@@ -117,13 +105,7 @@ namespace Bough.Core.Git
                     return false;
                 }
 
-                string directory = Path.GetDirectoryName(_filePath);
-                if (directory == null)
-                {
-                    throw new GitException("GitExecutableSettingsPathInvalid", null, _filePath);
-                }
-
-                SaveState(directory, _configuredPath, _defaultPullStrategy, includeSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
+                SaveState(_configuredPath, _defaultPullStrategy, includeSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, _pushAfterCommit);
                 _defaultPullIncludesSubmodules = includeSubmodules;
                 return true;
             }
@@ -138,13 +120,7 @@ namespace Bough.Core.Git
                     return;
                 }
 
-                string directory = Path.GetDirectoryName(_filePath);
-                if (directory == null)
-                {
-                    throw new GitException("GitExecutableSettingsPathInvalid", null, _filePath);
-                }
-
-                SaveState(directory, _configuredPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, enabled);
+                SaveState(_configuredPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, _autoFetchEnabled, _autoFetchIntervalMinutes, enabled);
                 _pushAfterCommit = enabled;
             }
         }
@@ -156,14 +132,9 @@ namespace Bough.Core.Git
                 throw new ArgumentOutOfRangeException(nameof(intervalMinutes), intervalMinutes, null);
             }
 
-            string directory = Path.GetDirectoryName(_filePath);
-            if (directory == null)
-            {
-                throw new GitException("GitExecutableSettingsPathInvalid", null, _filePath);
-            }
             lock (_saveLock)
             {
-                SaveState(directory, _configuredPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, enabled, intervalMinutes, _pushAfterCommit);
+                SaveState(_configuredPath, _defaultPullStrategy, _defaultPullIncludesSubmodules, enabled, intervalMinutes, _pushAfterCommit);
                 _autoFetchEnabled = enabled;
                 _autoFetchIntervalMinutes = intervalMinutes;
             }
@@ -178,40 +149,13 @@ namespace Bough.Core.Git
             return 5;
         }
 
-        private GitExecutableState LoadState()
+        private void SaveState(string path, GitPullStrategy strategy, bool includeSubmodules, bool autoFetchEnabled, int autoFetchIntervalMinutes, bool pushAfterCommit)
         {
-            if (File.Exists(_filePath) == false)
+            if (Path.GetDirectoryName(_file.FilePath) == null)
             {
-                return new GitExecutableState();
+                throw new GitException("GitExecutableSettingsPathInvalid", null, _file.FilePath);
             }
 
-            try
-            {
-                GitExecutableState state = JsonSerializer.Deserialize<GitExecutableState>(File.ReadAllText(_filePath));
-                if (state == null)
-                {
-                    return new GitExecutableState();
-                }
-
-                return state;
-            }
-            catch (JsonException)
-            {
-                return new GitExecutableState();
-            }
-            catch (IOException)
-            {
-                return new GitExecutableState();
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return new GitExecutableState();
-            }
-        }
-
-        private void SaveState(string directory, string path, GitPullStrategy strategy, bool includeSubmodules, bool autoFetchEnabled, int autoFetchIntervalMinutes, bool pushAfterCommit)
-        {
-            Directory.CreateDirectory(directory);
             GitExecutableState state = new()
             {
                 Path = path,
@@ -221,7 +165,7 @@ namespace Bough.Core.Git
                 AutoFetchIntervalMinutes = autoFetchIntervalMinutes,
                 PushAfterCommit = pushAfterCommit
             };
-            File.WriteAllText(_filePath, JsonSerializer.Serialize(state));
+            _file.Write(state);
         }
 
         private static GitPullStrategy NormalizePullStrategy(GitPullStrategy strategy)

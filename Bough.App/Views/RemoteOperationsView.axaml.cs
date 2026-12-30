@@ -70,6 +70,8 @@ namespace Bough.App.Views
         public Func<int> GetRepositoryRequestVersion { get; set; }
         public Func<GitRepository, RemoteOperationStateSnapshot, bool, int, Task> OperationFinishedAsync { get; set; }
         public Func<GitRepository, int, Task> TagPushRequestedAsync { get; set; }
+        // Carries the name key of an action whose target changed while the user was confirming it.
+        public Action<string> OperationNotStarted { get; set; }
 
         public event Action InternalDialogOpening;
         public event Action InternalDialogClosed;
@@ -427,16 +429,9 @@ namespace Bough.App.Views
                     AutomationProperties.SetName(action, StringHelper.Format("RemotePullScopedTitle", actionLabel, label));
                     action.Click += async delegate
                     {
-                        if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
+                        if (CanStartPull(viewModel, repository, repositoryRequestVersion, localBranch) == false)
                         {
-                            return;
-                        }
-                        if (viewModel.CurrentBranchText != localBranch)
-                        {
-                            return;
-                        }
-                        if (viewModel.CanPull == false)
-                        {
+                            OperationNotStarted?.Invoke("RemotePullAction");
                             return;
                         }
                         await RunPullAsync(viewModel, strategy, chooseTarget, includeSubmodules);
@@ -546,6 +541,19 @@ namespace Bough.App.Views
             return StringHelper.GetString(includeSubmodules ? "RemotePullScopeSubmodules" : "RemotePullScopeRepository");
         }
 
+        private bool CanStartPull(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion, string localBranch)
+        {
+            if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
+            {
+                return false;
+            }
+            if (viewModel.CurrentBranchText != localBranch)
+            {
+                return false;
+            }
+            return viewModel.CanPull;
+        }
+
         private async Task RunPullAsync(RemoteOperationsViewModel viewModel, GitPullStrategy strategy, bool chooseTarget, bool includeSubmodules)
         {
             GitRepository repository = viewModel.CurrentRepository;
@@ -591,16 +599,9 @@ namespace Bough.App.Views
             {
                 target = new RemoteOperationTarget(viewModel.UpstreamRemote, viewModel.UpstreamBranch);
             }
-            if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
+            if (CanStartPull(viewModel, repository, repositoryRequestVersion, localBranch) == false)
             {
-                return;
-            }
-            if (viewModel.CurrentBranchText != localBranch)
-            {
-                return;
-            }
-            if (viewModel.CanPull == false)
-            {
+                OperationNotStarted?.Invoke("RemotePullAction");
                 return;
             }
             RemoteOperationRequest request = RemoteOperationRequest.ForPull(repository, localBranch, target.Remote, target.Branch, strategy, includeSubmodules);
@@ -661,10 +662,12 @@ namespace Bough.App.Views
             }
             if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
             {
+                OperationNotStarted?.Invoke("RemotePushAction");
                 return;
             }
             if (viewModel.CanPushTo == false)
             {
+                OperationNotStarted?.Invoke("RemotePushAction");
                 return;
             }
             if (OperationQueue == null)
@@ -680,6 +683,7 @@ namespace Bough.App.Views
                     {
                         if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
                         {
+                            OperationNotStarted?.Invoke("RemotePushAction");
                             return;
                         }
                         if (useTagPushWhenNoCommits == true)
@@ -698,6 +702,7 @@ namespace Bough.App.Views
             }
             if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
             {
+                OperationNotStarted?.Invoke("RemotePushAction");
                 return;
             }
             RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);

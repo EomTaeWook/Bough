@@ -98,7 +98,17 @@ namespace Bough.App
                 _updateRestart.BindWindow(mainWindow);
                 if (Program.UpdateStartupErrorCode != null)
                 {
-                    viewModel.ReportApplicationUpdateStartupFailure(Program.UpdateStartupErrorCode);
+                    viewModel.KeepProblem(new LocalizedText(Program.UpdateStartupErrorCode));
+                }
+                UserSettingsFile repositoryListFile = serviceProvider.GetService<RepositoryListStore>().SettingsFile;
+                if (repositoryListFile.ReadFailed == true)
+                {
+                    viewModel.KeepProblem(new LocalizedText("RepositoryListUnreadable", repositoryListFile.FilePath));
+                }
+                UserSettingsFile gitSettingsFile = GitExecutableSettings.Default.SettingsFile;
+                if (gitSettingsFile.ReadFailed == true)
+                {
+                    viewModel.KeepProblem(new LocalizedText("GitSettingsFileUnreadable", gitSettingsFile.FilePath));
                 }
                 CancellationTokenSource startupUpdateCancellation = new();
                 mainWindow.Opened += CheckStartupUpdate;

@@ -18,6 +18,7 @@ namespace Bough.App.Presenters
         private int _version;
         private Task _consumerTask;
         private CancellationTokenSource _activeCancellation;
+        private TaskCompletionSource<bool> _menuClosed;
         private bool _suspended;
         private bool _resumeNeeded;
 
@@ -86,6 +87,22 @@ namespace Bough.App.Presenters
             _screen.RequestSelectedPreview();
         }
 
+        // A large text would lay out the screen again while the user reads the open menu.
+        public void HoldForMenu()
+        {
+            if (_menuClosed == null)
+            {
+                _menuClosed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+        }
+
+        public void ReleaseMenuHold()
+        {
+            TaskCompletionSource<bool> menuClosed = _menuClosed;
+            _menuClosed = null;
+            menuClosed?.TrySetResult(true);
+        }
+
         private async Task ConsumeAsync()
         {
             await Task.Yield();
@@ -112,6 +129,10 @@ namespace Bough.App.Presenters
                             continue;
                         }
                         GitFilePreview preview = await Task.Run(() => _service.GetPreviewAsync(repository, file, staged, cancellation.Token), cancellation.Token);
+                        while (_menuClosed != null)
+                        {
+                            await _menuClosed.Task.WaitAsync(cancellation.Token);
+                        }
                         if (IsCurrent(repository, file, staged, requestVersion, version) == false)
                         {
                             continue;

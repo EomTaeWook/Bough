@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
@@ -25,6 +26,9 @@ namespace Bough.App.Presenters
         private bool _started;
         private bool _paused;
         private bool _stopped;
+
+        // The name of the last queued check in the language it was queued with.
+        internal string QueuedOperationName { get; private set; }
 
         public RemoteAutoFetchPresenter(MainWindowViewModel model, GitSettingsService settings,
             GitRemoteOperationService service, GitOperationQueue queue, StringHelper strings)
@@ -323,7 +327,8 @@ namespace Bough.App.Presenters
             {
                 return;
             }
-            await _queue.EnqueueAsync(repository.RootPath, _strings.GetString("AutoFetchOperationName"), token => UiQueuedOperation.RunAsync(async () =>
+            QueuedOperationName = _strings.GetString("AutoFetchOperationName");
+            await _queue.EnqueueAsync(repository.RootPath, QueuedOperationName, token => UiQueuedOperation.RunAsync(async () =>
             {
                 token.ThrowIfCancellationRequested();
                 if (CanApply(repository, request, generation, readVersion) == false)
@@ -371,7 +376,7 @@ namespace Bough.App.Presenters
                     throw;
                 }
                 bool referencesChanged = result.UpdatedReferences.Count > 0 || result.RemovedReferences.Count > 0;
-                if (referencesChanged == true)
+                if (referencesChanged == true || result.ReferenceError != null)
                 {
                     _model.MarkHistoryReferencesDirty(repository);
                 }
@@ -379,6 +384,10 @@ namespace Bough.App.Presenters
                 {
                     GitFetchFailure failure = result.FailedRemotes[0];
                     throw new GitRemoteOperationException("RemoteAutoFetchRequestFailed", failure.Error, failure.ExitCode);
+                }
+                if (result.ReferenceError != null)
+                {
+                    ExceptionDispatchInfo.Throw(result.ReferenceError);
                 }
                 token.ThrowIfCancellationRequested();
                 GitRemoteState refreshed = await Task.Run(() => _service.GetStateAsync(repository, token), token);

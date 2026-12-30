@@ -3,7 +3,7 @@ namespace Bough.Core.Git
     public class GitOutputLimitException : GitException
     {
         public GitOutputLimitException(int maxBytes)
-            : base($"Git output exceeds {maxBytes} bytes.")
+            : base("GitOutputLimitExceeded", null, maxBytes / (1024 * 1024))
         {
         }
     }

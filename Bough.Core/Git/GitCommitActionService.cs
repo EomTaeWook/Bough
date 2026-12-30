@@ -22,8 +22,9 @@ namespace Bough.Core.Git
         private static readonly string[] _stagedNamesArguments = new string[] { "diff", "--cached", "--name-only", "-z" };
         private static readonly string[] _workingNamesArguments = new string[] { "diff", "--name-only", "-z" };
         private static readonly string[] _untrackedNamesArguments = new string[] { "ls-files", "--others", "--exclude-standard", "-z" };
-        private static readonly string[] _stagedPatchArguments = new string[] { "diff", "--cached", "--binary" };
-        private static readonly string[] _workingPatchArguments = new string[] { "diff", "--binary" };
+        // A diff program or a text conversion of the user can print the same text for different content.
+        private static readonly string[] _stagedPatchArguments = new string[] { "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv" };
+        private static readonly string[] _workingPatchArguments = new string[] { "diff", "--binary", "--no-ext-diff", "--no-textconv" };
 
         public GitCommitActionService(GitCommandRunner runner, GitRepositoryService repositoryService, GitReferenceService referenceService, GitOwnFileService ownFileService)
         {
@@ -63,25 +64,20 @@ namespace Bough.Core.Git
             GitRepository updated = await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
             if (switchToBranch)
             {
-                if (updated.CurrentBranch != branchName)
-                {
-                    throw new GitException("ReferenceSwitchUnexpectedCurrent", null, branchName, updated.CurrentBranch);
-                }
+                RequireSwitchedBranch(updated, branchName);
             }
             return updated;
         }
 
-        public async Task<GitRepository> SwitchBranchAsync(GitRepository repository, string branchName, string expectedHash, CancellationToken cancellationToken = default)
+        // Git has already finished the switch here, so another branch is reported as a result that needs a look, not as a failed switch.
+        private static void RequireSwitchedBranch(GitRepository updated, string branchName)
         {
-            ArgumentNullException.ThrowIfNull(repository);
-            string currentHash = await ReadRefAsync(repository, $"refs/heads/{branchName}", cancellationToken);
-            if (currentHash != expectedHash)
+            if (updated.CurrentBranch == branchName)
             {
-                throw new GitException("CommitBranchChanged", null, branchName);
+                return;
             }
-
-            await _ownFileService.SwitchAsync(repository, new string[] { branchName }, currentHash, cancellationToken);
-            return await _repositoryService.OpenAsync(repository.RootPath, cancellationToken);
+            GitException branchMismatch = new("ReferenceSwitchUnexpectedCurrent", null, branchName, updated.CurrentBranch);
+            throw new GitException(StateReadFailedCode, branchMismatch, Array.Empty<object>());
         }
 
         public async Task<GitRepository> CreateFromBranchAsync(GitRepository repository, string sourceBranch, string expectedHash, string newBranch, bool switchToBranch, CancellationToken cancellationToken = default)
@@ -106,17 +102,14 @@ namespace Bough.Core.Git
             await VerifyBranchNameAsync(repository, localName, cancellationToken);
             await _ownFileService.SwitchAsync(repository, new string[] { "--track", "-c", localName, branch.FullName }, currentHash, cancellationToken);
             GitRepository updated = await ReadHistoryActionRepositoryAsync(repository.RootPath, cancellationToken);
-            if (updated.CurrentBranch != localName)
-            {
-                throw new GitException("ReferenceSwitchUnexpectedCurrent", null, localName, updated.CurrentBranch);
-            }
+            RequireSwitchedBranch(updated, localName);
             return updated;
         }
 
         public async Task<GitResetPreview> GetResetPreviewAsync(GitRepository repository, string commitHash, CancellationToken cancellationToken = default)
         {
             string target = await VerifyCommitAsync(repository, commitHash, cancellationToken);
-            GitCommandResult branchResult = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branchResult = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             if (branchResult.ExitCode != 0)
             {
                 throw new GitException("CommitResetDetachedHead", null, Array.Empty<object>());
@@ -162,7 +155,7 @@ namespace Bough.Core.Git
                 throw new ArgumentOutOfRangeException(nameof(mode));
             }
 
-            GitCommandResult branch = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branch = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             if (branch.ExitCode != 0)
             {
                 throw new GitException("CommitResetHeadNotBranch", null, Array.Empty<object>());
@@ -233,7 +226,7 @@ namespace Bough.Core.Git
                 throw new GitException("CommitHashHexInvalid", null, commitHash);
             }
 
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", $"{commitHash}^{{commit}}" }, true, cancellationToken);
+            GitCommandResult result = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", $"{commitHash}^{{commit}}" }, cancellationToken);
             if (result.ExitCode != 0)
             {
                 throw new GitException("CommitTargetNotFound", null, commitHash);
@@ -253,7 +246,7 @@ namespace Bough.Core.Git
 
         private async Task<string> ReadRefAsync(GitRepository repository, string reference, CancellationToken cancellationToken)
         {
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", reference }, true, cancellationToken);
+            GitCommandResult result = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", reference }, cancellationToken);
             if (result.ExitCode != 0)
             {
                 throw new GitException("CommitReferenceNotFound", null, reference);

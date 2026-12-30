@@ -449,7 +449,15 @@ namespace Bough.App.ViewModels
 
         public bool HasError { get { return ErrorText.Length > 0; } }
 
-        internal void DismissError() { ErrorText = string.Empty; }
+        internal void DismissError()
+        {
+            if (_repository != null)
+            {
+                // Without this the next refresh would show the closed error again.
+                _queuedMutationErrors.Remove(_repository.RootPath);
+            }
+            ErrorText = string.Empty;
+        }
 
         internal void AddWorkMessages(List<WorkMessage> messages)
         {
@@ -500,9 +508,8 @@ namespace Bough.App.ViewModels
                 {
                     ErrorText = string.Empty;
                     _draftCommitMessage = CommitMessage;
-                    _amendHeadCommitHash = _workingStatus?.HeadCommitHash;
                     SetAmendLoading(true);
-                    _ = LoadAmendMessageAsync(_repository, _amendVersion, _amendHeadCommitHash);
+                    _ = LoadAmendMessageAsync(_repository, _amendVersion);
                 }
                 else
                 {
@@ -861,26 +868,54 @@ namespace Bough.App.ViewModels
                 return false;
             }
 
-            int requestVersion = _requestVersion;
-            await _worktreeLoadTask;
-            if (requestVersion != _requestVersion)
+            while (true)
             {
-                return false;
-            }
+                GitWorktreeStatus status = await WaitForWorkingStatusAsync(repository);
+                if (status == null)
+                {
+                    return false;
+                }
 
-            GitWorktreeStatus status = _workingStatus;
-            if (status == null)
+                int requestVersion = _requestVersion;
+                await LoadStashesAsync();
+                if (IsCurrentRepository(repository) == false)
+                {
+                    return false;
+                }
+                if (requestVersion == _requestVersion)
+                {
+                    return true;
+                }
+            }
+        }
+
+        // A refresh can take over the running read, so this waits until no newer read has started. A failed read is repeated once and shows its own error.
+        private async Task<GitWorktreeStatus> WaitForWorkingStatusAsync(GitRepository repository)
+        {
+            bool repeated = false;
+            while (true)
             {
-                return false;
+                int requestVersion = _requestVersion;
+                await _worktreeLoadTask.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                if (IsCurrentRepository(repository) == false)
+                {
+                    return null;
+                }
+                if (requestVersion != _requestVersion)
+                {
+                    continue;
+                }
+                if (_workingStatus != null)
+                {
+                    return _workingStatus;
+                }
+                if (repeated == true)
+                {
+                    return null;
+                }
+                repeated = true;
+                _ = RefreshAsync();
             }
-
-            await LoadStashesAsync();
-            if (requestVersion != _requestVersion)
-            {
-                return false;
-            }
-
-            return true;
         }
 
         public Task RefreshAsync()
@@ -1052,6 +1087,10 @@ namespace Bough.App.ViewModels
         public void SuspendPreview() { _previewPresenter.Suspend(); }
 
         public void ResumePreview() { _previewPresenter.Resume(); }
+
+        public void HoldPreviewForMenu() { _previewPresenter.HoldForMenu(); }
+
+        public void ReleasePreviewMenuHold() { _previewPresenter.ReleaseMenuHold(); }
 
         internal void RequestSelectedPreview()
         {
@@ -1806,7 +1845,7 @@ namespace Bough.App.ViewModels
             ResolveRequested?.Invoke(file.Path);
         }
 
-        private async Task LoadAmendMessageAsync(GitRepository repository, int amendVersion, string commitHash)
+        private async Task LoadAmendMessageAsync(GitRepository repository, int amendVersion)
         {
             if (repository == null)
             {
@@ -1816,7 +1855,20 @@ namespace Bough.App.ViewModels
 
             try
             {
-                string message = await _workingTreeService.GetHeadCommitMessageAsync(repository, commitHash);
+                // Until the files have been read it is unknown whether there is a commit to amend.
+                GitWorktreeStatus status = _workingStatus ?? await WaitForWorkingStatusAsync(repository);
+                if (amendVersion != _amendVersion)
+                {
+                    return;
+                }
+                if (status == null)
+                {
+                    Amend = false;
+                    return;
+                }
+
+                _amendHeadCommitHash = status.HeadCommitHash;
+                string message = await _workingTreeService.GetHeadCommitMessageAsync(repository, _amendHeadCommitHash);
                 if (amendVersion != _amendVersion)
                 {
                     return;

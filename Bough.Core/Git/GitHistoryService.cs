@@ -77,18 +77,13 @@ namespace Bough.Core.Git
 
             if (scope == GitHistoryScope.CurrentBranch && skip == 0)
             {
-                GitCommandResult head = await _runner.RunAsync(repository.RootPath,
-                    _verifyHeadArguments, true, cancellationToken);
+                GitCommandResult head = await _runner.RunQueryAsync(repository.RootPath, _verifyHeadArguments, cancellationToken);
                 if (head.ExitCode != 0)
                 {
                     string error = head.Error.Trim();
                     if (error.Length > 0)
                     {
                         throw new GitException(error);
-                    }
-                    if (head.ExitCode != 1)
-                    {
-                        throw new GitException(GitException.ExitWithoutErrorMessageCode, null, head.ExitCode);
                     }
                     return new GitHistoryPage(Array.Empty<GitHistoryCommit>(), false);
                 }

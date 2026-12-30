@@ -282,14 +282,8 @@ namespace Bough.App.Presenters
                 {
                     throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
                 }
-                GitRepository binding = screen.CurrentRepository;
-                int requestVersion = screen.WorktreeRequestVersion;
                 GitIgnorePlan plan = await Task.Run(() => _workingTreeService.Ignore.PrepareAsync(repository, files, location, cancellationToken), cancellationToken);
-                if (ReferenceEquals(binding, screen.CurrentRepository) == false)
-                {
-                    throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
-                }
-                if (requestVersion != screen.WorktreeRequestVersion)
+                if (screen.IsCurrentRepository(repository) == false)
                 {
                     throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
                 }
@@ -305,11 +299,7 @@ namespace Bough.App.Presenters
                 {
                     int version = ++preparationVersion;
                     preparedPlan = null;
-                    if (ReferenceEquals(binding, screen.CurrentRepository) == false)
-                    {
-                        throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
-                    }
-                    if (requestVersion != screen.WorktreeRequestVersion)
+                    if (screen.IsCurrentRepository(repository) == false)
                     {
                         throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
                     }
@@ -336,11 +326,7 @@ namespace Bough.App.Presenters
                     {
                         throw new GitException("IgnoreSelectedFilesChanged", null, Array.Empty<object>());
                     }
-                    if (ReferenceEquals(binding, screen.CurrentRepository) == false)
-                    {
-                        throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
-                    }
-                    if (requestVersion != screen.WorktreeRequestVersion)
+                    if (screen.IsCurrentRepository(repository) == false)
                     {
                         throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
                     }
@@ -355,11 +341,7 @@ namespace Bough.App.Presenters
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                if (ReferenceEquals(binding, screen.CurrentRepository) == false)
-                {
-                    throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
-                }
-                if (requestVersion != screen.WorktreeRequestVersion)
+                if (screen.IsCurrentRepository(repository) == false)
                 {
                     throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
                 }

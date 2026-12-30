@@ -41,10 +41,13 @@ namespace Bough.Core.Git
                 throw new GitException("StashTargetsChanged", null, Array.Empty<object>());
             }
 
-            Dictionary<string, GitWorktreeFile> currentByPath = current.ToDictionary(file => file.Path, StringComparer.Ordinal);
+            // A file that is removed only from the index is listed twice, as deleted and as untracked.
+            ILookup<string, GitWorktreeFile> currentByPath = current.ToLookup(file => file.Path, StringComparer.Ordinal);
             foreach (GitWorktreeFile file in expected)
             {
-                if (currentByPath.TryGetValue(file.Path, out GitWorktreeFile item) == false)
+                GitWorktreeFile item = currentByPath[file.Path].FirstOrDefault(candidate => candidate.IsUntracked == file.IsUntracked);
+                item ??= currentByPath[file.Path].FirstOrDefault();
+                if (item == null)
                 {
                     throw new GitException("StashTargetChanged", null, file.Path);
                 }
@@ -433,7 +436,10 @@ namespace Bough.Core.Git
                     }
                 }
                 string[] stashedFiles = await ReadFilesAsync(repository, entry, new string[] { "--no-renames" }, CancellationToken.None);
-                string[] overlaps = stashedFiles.Where(changedFiles.Contains).ToArray();
+
+                // Git names the files that it refuses to overwrite, each in a line of its own. Without them it stopped for another reason.
+                HashSet<string> refusedFiles = new(exception.Message.Split('\n', StringSplitOptions.TrimEntries), pathComparer);
+                string[] overlaps = stashedFiles.Where(path => changedFiles.Contains(path) == true && refusedFiles.Contains(path) == true).ToArray();
                 if (overlaps.Length > 0)
                 {
                     return new GitException("StashApplyOverlapsChanges", exception, entry.Name, GitOwnFileService.FormatFiles(overlaps));

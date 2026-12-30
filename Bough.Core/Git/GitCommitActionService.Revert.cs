@@ -18,8 +18,6 @@ namespace Bough.Core.Git
         private static readonly string[] _revertContinueArguments = new string[] { "-c", "core.editor=true", "revert", "--continue" };
         private static readonly string[] _revertAbortArguments = new string[] { "revert", "--abort" };
         private static readonly string[] _revertWorktreeStatusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none" };
-        private static readonly string[] _revertStagedPatchArguments = new string[] { "diff", "--cached", "--binary", "--no-ext-diff", "--no-textconv" };
-        private static readonly string[] _revertWorkingPatchArguments = new string[] { "diff", "--binary", "--no-ext-diff", "--no-textconv" };
         private static readonly string[] _revertOtherHeads = new string[] { "MERGE_HEAD", "CHERRY_PICK_HEAD" };
         private static readonly string[] _revertIndexLockArguments = new string[] { "rev-parse", "--git-path", "index.lock" };
 
@@ -89,7 +87,7 @@ namespace Bough.Core.Git
             string options = await ReadRevertMetadataAsync(Path.Combine(sequencerPath, "opts"), cancellationToken);
             string fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(marker + "\0" + todo + "\0" + sequencerHead + "\0" + options)));
             string head = await ReadRefAsync(repository, "HEAD", cancellationToken);
-            GitCommandResult branchResult = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branchResult = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             string branch = "Detached HEAD";
             if (branchResult.ExitCode == 0)
             {
@@ -199,15 +197,10 @@ namespace Bough.Core.Git
             }
             foreach (string otherHead in _revertOtherHeads)
             {
-                GitCommandResult result = await _runner.RunAsync(repository.RootPath,
-                    new string[] { "rev-parse", "--verify", "--quiet", otherHead }, true, cancellationToken);
+                GitCommandResult result = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", otherHead }, cancellationToken);
                 if (result.ExitCode == 0)
                 {
                     throw new GitException("CommitRevertOtherOperation", null, Array.Empty<object>());
-                }
-                if (result.ExitCode != 1)
-                {
-                    throw new GitException("CommitRevertStateInvalid", null, Array.Empty<object>());
                 }
             }
             string indexLock = await ReadRevertMetadataPathAsync(repository, _revertIndexLockArguments, cancellationToken);
@@ -224,7 +217,7 @@ namespace Bough.Core.Git
 
         private async Task<string> ReadRevertBranchAsync(GitRepository repository, CancellationToken cancellationToken)
         {
-            GitCommandResult branch = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branch = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             if (branch.ExitCode != 0)
             {
                 throw new GitException("CommitRevertDetachedHead", null, Array.Empty<object>());
@@ -244,15 +237,10 @@ namespace Bough.Core.Git
             }
             foreach (string otherHead in _revertOtherHeads)
             {
-                GitCommandResult other = await _runner.RunAsync(repository.RootPath,
-                    new string[] { "rev-parse", "--verify", "--quiet", otherHead }, true, cancellationToken);
+                GitCommandResult other = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", otherHead }, cancellationToken);
                 if (other.ExitCode == 0)
                 {
                     throw new GitException("CommitRevertOtherOperation", null, Array.Empty<object>());
-                }
-                if (other.ExitCode != 1)
-                {
-                    throw new GitException("CommitRevertStateInvalid", null, Array.Empty<object>());
                 }
             }
             GitRevertState current = await GetRevertStateAsync(repository, cancellationToken);
@@ -292,7 +280,7 @@ namespace Bough.Core.Git
             if (command.ExitCode != 0)
             {
                 outcome = GitRevertOutcome.Failed;
-                operationError = new GitException("CommitRevertFailed", new GitException(command.Error), command.ExitCode);
+                operationError = CreateRevertFailure(command);
             }
             GitRepository updated = null;
             Exception readError = null;
@@ -335,11 +323,23 @@ namespace Bough.Core.Git
             return new GitRevertResult(repository.RootPath, outcome, updated, state, readError, operationError);
         }
 
+        // The hints of Git name commands to type, so only the lines that say why it stopped are kept.
+        private static GitException CreateRevertFailure(GitCommandResult command)
+        {
+            string[] reasons = command.Error.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Where(line => line.StartsWith("hint:", StringComparison.Ordinal) == false).ToArray();
+            if (reasons.Length == 0)
+            {
+                return new GitException("CommitRevertFailed", null, command.ExitCode);
+            }
+            return new GitException("CommitRevertFailedReason", null, command.ExitCode, string.Join(Environment.NewLine, reasons));
+        }
+
         private async Task<string> ReadRevertWorktreeFingerprintAsync(GitRepository repository, CancellationToken cancellationToken)
         {
             GitCommandResult status = await _runner.RunAsync(repository.RootPath, _revertWorktreeStatusArguments, false, cancellationToken);
-            GitCommandResult staged = await _runner.RunAsync(repository.RootPath, _revertStagedPatchArguments, false, cancellationToken);
-            GitCommandResult working = await _runner.RunAsync(repository.RootPath, _revertWorkingPatchArguments, false, cancellationToken);
+            GitCommandResult staged = await _runner.RunAsync(repository.RootPath, _stagedPatchArguments, false, cancellationToken);
+            GitCommandResult working = await _runner.RunAsync(repository.RootPath, _workingPatchArguments, false, cancellationToken);
             string content = status.Output + "\0" + staged.Output + "\0" + working.Output;
             return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
         }

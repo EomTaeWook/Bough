@@ -171,7 +171,12 @@ namespace Bough.App.Presenters
             }
             catch (Exception exception)
             {
-                errors.Add(new LocalizedText(exception));
+                LocalizedText error = new(exception);
+                if (result.Succeeded == true)
+                {
+                    error = new LocalizedText("MutationCompletedReadFailed", error);
+                }
+                errors.Add(error);
             }
 
             string errorText = string.Join(Environment.NewLine, errors.Select(error => error.GetText(screen.Strings)));

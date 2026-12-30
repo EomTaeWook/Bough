@@ -15,6 +15,7 @@ namespace Bough.App.Presenters
         private readonly FileHistoryViewModel _model;
         private CancellationTokenSource _listCancellation;
         private CancellationTokenSource _diffCancellation;
+        private Task _lastDiffRead = Task.CompletedTask;
         private int _listVersion;
         private int _diffVersion;
         private bool _closed;
@@ -138,7 +139,9 @@ namespace Bough.App.Presenters
                 GitFileHistoryEntry entry = item.Entry;
                 GitCommitChangedFile file = new(entry.Status, entry.Path, entry.PreviousPath);
                 GitRepository repository = _model.Repository;
-                GitCommitFileDiff diff = await Task.Run(() => _service.GetFileDiffAsync(repository, entry.CommitHash, null, file, cancellation.Token), cancellation.Token);
+                Task<GitCommitFileDiff> read = ReadDiffAsync(_lastDiffRead, repository, entry.CommitHash, file, cancellation.Token);
+                _lastDiffRead = read;
+                GitCommitFileDiff diff = await read;
                 if (_closed)
                 {
                     return;
@@ -226,6 +229,13 @@ namespace Bough.App.Presenters
                 return;
             }
             _model.IsLoadingDiff = false;
+        }
+
+        // The cancelled read of the previous selection ends first, so one Git read runs at a time.
+        private async Task<GitCommitFileDiff> ReadDiffAsync(Task previous, GitRepository repository, string commitHash, GitCommitChangedFile file, CancellationToken cancellationToken)
+        {
+            await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+            return await Task.Run(() => _service.GetFileDiffAsync(repository, commitHash, null, file, cancellationToken), cancellationToken);
         }
 
         public void CancelLoading()

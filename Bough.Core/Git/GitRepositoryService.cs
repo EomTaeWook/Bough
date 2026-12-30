@@ -54,7 +54,7 @@ namespace Bough.Core.Git
 
             GitCommandResult rootResult = await _runner.RunAsync(candidate, _repositoryRootArguments, false, cancellationToken);
             string root = Path.GetFullPath(rootResult.Output.Trim());
-            GitCommandResult branchResult = await _runner.RunAsync(root, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branchResult = await _runner.RunAsync(root, _currentBranchArguments, false, cancellationToken);
             string branch = branchResult.Output.Trim();
 
             if (branch.Length == 0)
@@ -77,7 +77,7 @@ namespace Bough.Core.Git
         }
 
         public async Task<GitConflictFile> LoadConflictAsync(GitRepository repository, string relativePath,
-            string currentSourceLabel, string incomingChangeLabel, string incomingIndexStageLabel, CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default)
         {
             string fullPath = ResolvePath(repository.RootPath, relativePath);
             byte[] originalBytes = await ReadConflictBytesAsync(fullPath, cancellationToken);
@@ -113,10 +113,10 @@ namespace Bough.Core.Git
             string oursText = await ReadStageAsync(repository, stages, 2, cancellationToken);
             string theirsText = await ReadStageAsync(repository, stages, 3, cancellationToken);
 
-            string oursSource = await DescribeRevisionAsync(repository, "HEAD", currentSourceLabel, cancellationToken);
-            string theirsSource = await DescribeIncomingRevisionAsync(repository, incomingChangeLabel, incomingIndexStageLabel, cancellationToken);
+            string oursRevision = await DescribeRevisionAsync(repository, "HEAD", cancellationToken);
+            string theirsRevision = await DescribeIncomingRevisionAsync(repository, cancellationToken);
 
-            return new GitConflictFile(relativePath, workingText, baseText ?? string.Empty, oursText ?? string.Empty, theirsText ?? string.Empty, oursSource, theirsSource,
+            return new GitConflictFile(relativePath, workingText, baseText ?? string.Empty, oursText ?? string.Empty, theirsText ?? string.Empty, oursRevision, theirsRevision,
                 Convert.ToHexString(SHA256.HashData(originalBytes)), hasUtf8Bom, stages, oursText != null, theirsText != null, workingFileExists);
         }
 
@@ -189,7 +189,8 @@ namespace Bough.Core.Git
             ConflictDocument document;
             try
             {
-                document = await Task.Run(() => _parser.Parse(resolvedText, conflict.OursSource, conflict.TheirsSource), cancellationToken);
+                // Only leftover conflict markers matter here, so these names are never shown.
+                document = await Task.Run(() => _parser.Parse(resolvedText, "ours", "theirs"), cancellationToken);
             }
             catch (ConflictParseException exception)
             {
@@ -339,32 +340,26 @@ namespace Bough.Core.Git
             return Convert.ToHexString(SHA256.HashData(currentBytes)) == conflict.OriginalContentHash;
         }
 
-        private async Task<string> DescribeIncomingRevisionAsync(GitRepository repository, string incomingChangeLabel,
-            string incomingIndexStageLabel, CancellationToken cancellationToken)
+        // Null when no operation names the incoming commit, so the text comes from the index only.
+        private async Task<string> DescribeIncomingRevisionAsync(GitRepository repository, CancellationToken cancellationToken)
         {
             foreach (string revision in _incomingRevisions)
             {
-                GitCommandResult verifyResult = await _runner.RunAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "-q", revision }, true, cancellationToken);
+                GitCommandResult verifyResult = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", revision }, cancellationToken);
 
                 if (verifyResult.ExitCode == 0)
                 {
-                    return await DescribeRevisionAsync(repository, revision, incomingChangeLabel, cancellationToken);
+                    return await DescribeRevisionAsync(repository, revision, cancellationToken);
                 }
             }
 
-            return incomingIndexStageLabel;
+            return null;
         }
 
-        private async Task<string> DescribeRevisionAsync(GitRepository repository, string revision, string defaultDescription, CancellationToken cancellationToken)
+        private async Task<string> DescribeRevisionAsync(GitRepository repository, string revision, CancellationToken cancellationToken)
         {
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "show", "-s", "--format=%h%x09%s", revision }, true, cancellationToken);
-            string description = result.Output.Trim();
-            if (description.Length == 0)
-            {
-                return defaultDescription;
-            }
-
-            return $"{defaultDescription} · {description.Replace('\t', ' ')}";
+            return result.Output.Trim().Replace('\t', ' ');
         }
 
         private static string ResolvePath(string repositoryRoot, string relativePath)

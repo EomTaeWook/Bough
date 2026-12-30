@@ -21,7 +21,7 @@ namespace Bough.App.Presenters
 
         public Task<GitResetPreview> GetResetPreviewAsync(GitRepository repository, string commitHash)
         {
-            return _actionService.GetResetPreviewAsync(repository, commitHash);
+            return Task.Run(() => _actionService.GetResetPreviewAsync(repository, commitHash));
         }
 
         public Task<GitRevertPreview> GetRevertPreviewAsync(GitRepository repository, string commitHash, CancellationToken cancellationToken = default)
@@ -109,7 +109,7 @@ namespace Bough.App.Presenters
             return _operationQueue.EnqueueAsync(repository.RootPath, operationName, async token =>
             {
                 token.ThrowIfCancellationRequested();
-                await _actionService.CreateLightweightTagAsync(repository, tagName, commitHash);
+                await Task.Run(() => _actionService.CreateLightweightTagAsync(repository, tagName, commitHash));
                 return await applyResult();
             });
         }
@@ -123,7 +123,7 @@ namespace Bough.App.Presenters
                 GitRepository updated;
                 try
                 {
-                    updated = await action();
+                    updated = await Task.Run(action);
                 }
                 catch (GitException exception)
                 {

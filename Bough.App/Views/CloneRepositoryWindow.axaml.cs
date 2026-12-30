@@ -10,6 +10,7 @@ using Bough.App.Localization;
 using Bough.App.Presenters;
 using Bough.Core.Git;
 using Bough.Core.Git.Models;
+using Dignus.Log;
 
 namespace Bough.App.Views
 {
@@ -207,6 +208,8 @@ namespace Bough.App.Views
             {
                 return _errorLocalizer.GetDisplayMessage(exception);
             }
+            // The message stays out of the log for the same reason.
+            LogHelper.Error($"The clone failed. {exception.GetType().FullName}{Environment.NewLine}{exception.StackTrace}");
             return _strings.GetString("CloneFailureUnexpected");
         }
 

@@ -11,7 +11,7 @@ namespace Bough.Core.Git
     // Git writes over ignored files without telling it, so these checks find the files that only the user has.
     public class GitOwnFileService
     {
-        private const int _maximumNamedFiles = 5;
+        private const int _maximumNamedFiles = 20;
         private static readonly string[] _headArguments = new string[] { "rev-parse", "--verify", "--quiet", "HEAD^{commit}" };
         private readonly GitCommandRunner _runner;
 
@@ -23,7 +23,7 @@ namespace Bough.Core.Git
         // The option keeps a file that appears after the check.
         public async Task SwitchAsync(GitRepository repository, IReadOnlyList<string> options, string targetRevision, CancellationToken cancellationToken)
         {
-            GitCommandResult head = await _runner.RunAsync(repository.RootPath, _headArguments, true, cancellationToken);
+            GitCommandResult head = await _runner.RunQueryAsync(repository.RootPath, _headArguments, cancellationToken);
             string[] writtenFiles = await ReadCheckedOutFilesAsync(repository, head.Output.Trim(), targetRevision, cancellationToken);
             string[] ownPaths = await FindOverwrittenAsync(repository, writtenFiles, cancellationToken);
             if (ownPaths.Length > 0)

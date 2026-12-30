@@ -591,14 +591,7 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                if (ReferenceEquals(DataContext, viewModel) == false)
-                {
-                    return;
-                }
-                if (viewModel.CurrentRepository?.RootPath != root)
-                {
-                    return;
-                }
+                // When the repository changed meanwhile, the view model reports it instead of running.
                 await viewModel.RevertAsync(root, preview, choice.MainlineParent);
             }
             catch (Exception exception)
@@ -635,6 +628,14 @@ namespace Bough.App.Views
             try
             {
                 GitResetPreview preview = await viewModel.GetResetPreviewAsync(root, hash);
+                if (ReferenceEquals(DataContext, viewModel) == false)
+                {
+                    return;
+                }
+                if (viewModel.CurrentRepository?.RootPath != root)
+                {
+                    return;
+                }
                 GitResetChoice choice = await GitActionDialogs.RequestResetAsync(owner, preview, viewModel.Strings);
                 if (choice == null)
                 {
@@ -658,6 +659,14 @@ namespace Bough.App.Views
             }
             catch (Exception exception)
             {
+                if (ReferenceEquals(DataContext, viewModel) == false)
+                {
+                    return;
+                }
+                if (viewModel.CurrentRepository?.RootPath != root)
+                {
+                    return;
+                }
                 viewModel.ReportActionError(exception);
             }
         }
@@ -1125,7 +1134,6 @@ namespace Bough.App.Views
                 {
                     return;
                 }
-                viewModel.RequireFileActionRepository(context);
                 string localPath = file.TryGetLocalPath();
                 if (localPath != null && File.Exists(localPath) == true)
                 {
@@ -1138,27 +1146,14 @@ namespace Bough.App.Views
                         return;
                     }
                 }
-                viewModel.RequireFileActionRepository(context);
-                byte[] bytes = await viewModel.FileActions.GetSnapshotBytesAsync(repository, hash, path);
-                viewModel.RequireFileActionRepository(context);
+                // The commit and the path are fixed by the menu, so a refresh or another selection does not stop the save.
+                byte[] bytes = await Task.Run(() => viewModel.FileActions.GetSnapshotBytesAsync(repository, hash, path));
                 await using Stream stream = await file.OpenWriteAsync();
                 await stream.WriteAsync(bytes);
             }
             catch (Exception exception)
             {
-                if (ReferenceEquals(DataContext, viewModel) == false)
-                {
-                    return;
-                }
-                try
-                {
-                    viewModel.RequireFileActionRepository(context);
-                }
-                catch (GitException)
-                {
-                    return;
-                }
-                viewModel.ReportActionError(exception);
+                viewModel.ReportFileSaveFailure(context.RepositoryRoot, exception);
             }
         }
 

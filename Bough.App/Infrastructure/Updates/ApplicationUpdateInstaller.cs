@@ -20,6 +20,13 @@ namespace Bough.App.Infrastructure.Updates
             _environment = environment;
         }
 
+        protected const string RollbackFailedCode = "AppUpdateRollbackBackup";
+        protected const string ReopenFailedCode = "AppUpdateReopenFailed";
+
+        // Set when an update failed after the application had closed and nothing could be opened to report it.
+        internal ApplicationUpdateException UnreportedFailure { get; private set; }
+
+        internal abstract void ShowFailure(string message);
         internal abstract string CandidateFileName { get; }
         protected abstract string HelperFileName { get; }
         protected ApplicationUpdateEnvironment Environment { get { return _environment; } }
@@ -242,8 +249,18 @@ namespace Bough.App.Infrastructure.Updates
             });
         }
 
+        // Opens the installed application again when the update could not be handed over after the normal shutdown.
+        internal void ReopenAfterFailure(ApplicationUpdateInstallPlan plan)
+        {
+            ApplicationUpdateInstallManifest manifest = new();
+            manifest.InstallPath = Path.GetFullPath(_environment.ExecutablePath);
+            manifest.WorkingDirectory = Path.GetDirectoryName(manifest.InstallPath);
+            StartInstalled(manifest, plan.Directory, "AppUpdateCorePrepareFailed");
+        }
+
         public async Task<int> RunHelperAsync(string manifestPath)
         {
+            string closedApplicationPath = null;
             try
             {
                 string directory = Path.GetDirectoryName(Path.GetFullPath(manifestPath));
@@ -304,23 +321,49 @@ namespace Bough.App.Infrastructure.Updates
                 {
                     return 0;
                 }
+                closedApplicationPath = manifest.InstallPath;
                 if (await File.ReadAllTextAsync(authorization).ConfigureAwait(false) != manifest.Nonce)
                 {
-                    return 1;
+                    throw new ApplicationUpdateException("AppUpdateCorePrepareFailed", null, Array.Empty<object>());
                 }
                 if (File.Exists(Path.Combine(directory, "cancel")) == true)
                 {
                     return 0;
                 }
+                // From here on the installer opens the application itself and reports what it could not open.
+                closedApplicationPath = null;
                 await InstallAndRestartAsync(manifest, directory).ConfigureAwait(false);
                 return 0;
             }
-            catch (Exception)
+            catch (Exception exception)
             {
                 // Never expose updater paths/diagnostics through the global logger.
+                UnreportedFailure = GetUnreportedFailure(exception, closedApplicationPath);
                 return 1;
             }
         }
+
+        private static ApplicationUpdateException GetUnreportedFailure(Exception exception, string closedApplicationPath)
+        {
+            if (closedApplicationPath != null)
+            {
+                return new ApplicationUpdateException(ReopenFailedCode, exception, closedApplicationPath);
+            }
+            if (exception is not ApplicationUpdateException failure)
+            {
+                return null;
+            }
+            if (failure.ErrorCode == RollbackFailedCode)
+            {
+                return failure;
+            }
+            if (failure.ErrorCode == ReopenFailedCode)
+            {
+                return failure;
+            }
+            return null;
+        }
+
         public Task CleanupAfterHelperAsync(string directory, int helperPid)
         {
             return Task.Run(async () =>

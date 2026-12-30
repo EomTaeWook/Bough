@@ -84,5 +84,7 @@ namespace Bough.Core.Git.Models
         public IReadOnlyList<string> RemovedReferences { get; }
         public IReadOnlyList<string> SucceededRemotes { get; }
         public IReadOnlyList<GitFetchFailure> FailedRemotes { get; }
+        // Set when the fetch itself is over but the references could not be read again, so the changes are unknown.
+        public Exception ReferenceError { get; internal set; }
     }
 }

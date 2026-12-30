@@ -19,6 +19,7 @@ namespace Bough.App.Views
     {
         private ReferenceTreeNode _menuNode;
         private string _menuRepositoryRoot;
+        private string _menuHeadCommitHash;
         private int _clipboardRequestVersion;
 
         public ReferenceExplorerView()
@@ -260,6 +261,7 @@ namespace Bough.App.Views
 
             _menuNode = node;
             _menuRepositoryRoot = viewModel.CurrentRepository.RootPath;
+            _menuHeadCommitHash = viewModel.HeadCommitHash;
             viewModel.SelectedTreeNode = node;
             if (node.IsEmpty == true)
             {
@@ -576,19 +578,30 @@ namespace Bough.App.Views
             }
 
             string repositoryRoot = viewModel.CurrentRepository.RootPath;
+            string commitHash = viewModel.HeadCommitHash;
             if (sender is MenuItem item)
             {
                 repositoryRoot = item.CommandParameter as string ?? repositoryRoot;
+                commitHash = _menuHeadCommitHash;
             }
-            await GitActionDialogs.RequestTagAsync(owner, "HEAD", async name =>
+            await GitActionDialogs.RequestTagAsync(owner, FormatHeadCommit(commitHash), async name =>
             {
-                bool created = await viewModel.CreateTagFromSectionAsync(repositoryRoot, name);
+                bool created = await viewModel.CreateTagFromSectionAsync(repositoryRoot, commitHash, name);
                 if (created)
                 {
                     return null;
                 }
                 return viewModel.StatusMessage;
             }, viewModel.Strings);
+        }
+
+        private static string FormatHeadCommit(string commitHash)
+        {
+            if (string.IsNullOrEmpty(commitHash) == true)
+            {
+                return "HEAD";
+            }
+            return $"HEAD ({commitHash.Substring(0, 8)})";
         }
 
         private async void CreateBranchSectionClicked(object sender, RoutedEventArgs eventArgs)
@@ -606,13 +619,15 @@ namespace Bough.App.Views
                 return;
             }
             string repositoryRoot = viewModel.CurrentRepository.RootPath;
+            string commitHash = viewModel.HeadCommitHash;
             if (sender is MenuItem menuItem)
             {
                 repositoryRoot = menuItem.CommandParameter as string ?? repositoryRoot;
+                commitHash = _menuHeadCommitHash;
             }
-            await GitActionDialogs.RequestNewBranchAsync(owner, viewModel.ReferenceText("ReferenceCreateBranch"), "HEAD", string.Empty, async name =>
+            await GitActionDialogs.RequestNewBranchAsync(owner, viewModel.ReferenceText("ReferenceCreateBranch"), FormatHeadCommit(commitHash), string.Empty, async name =>
             {
-                bool created = await viewModel.CreateBranchFromSectionAsync(repositoryRoot, name);
+                bool created = await viewModel.CreateBranchFromSectionAsync(repositoryRoot, commitHash, name);
                 if (created == true)
                 {
                     return null;

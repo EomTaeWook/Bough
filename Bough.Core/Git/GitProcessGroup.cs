@@ -15,6 +15,7 @@ namespace Bough.Core.Git
     public class GitProcessGroup : IDisposable
     {
         private const int _accountingInformation = 1;
+        private const int _basicInformation = 0;
         private const uint _processListSnapshot = 2;
         // Terminate, set quota and query limited information. A process needs these rights to join a group.
         private const uint _groupAccess = 0x1101;
@@ -133,15 +134,27 @@ namespace Bough.Core.Git
                 return;
             }
 
-            HashSet<uint> members = new() { (uint)_process.Id };
-            bool added = true;
-            while (added == true)
+            Dictionary<uint, long> memberStarts = new() { { (uint)_process.Id, gitStartedAt } };
+            // Windows does not reuse a process number while a handle to that process is open.
+            List<SafeProcessHandle> openedPrograms = new();
+            try
             {
-                added = AddProgramsOf(members, gitStartedAt);
+                bool added = true;
+                while (added == true)
+                {
+                    added = AddProgramsOf(memberStarts, openedPrograms);
+                }
+            }
+            finally
+            {
+                foreach (SafeProcessHandle program in openedPrograms)
+                {
+                    program.Dispose();
+                }
             }
         }
 
-        private bool AddProgramsOf(HashSet<uint> members, long gitStartedAt)
+        private bool AddProgramsOf(Dictionary<uint, long> memberStarts, List<SafeProcessHandle> openedPrograms)
         {
             bool added = false;
             using SafeFileHandle snapshot = CreateToolhelp32Snapshot(_processListSnapshot, 0);
@@ -154,11 +167,10 @@ namespace Bough.Core.Git
             bool hasEntry = Process32FirstW(snapshot, ref entry);
             while (hasEntry == true)
             {
-                if (IsNewProgram(entry, members) == true)
+                if (IsNewProgram(entry, memberStarts) == true)
                 {
-                    if (TryAddProgram(entry, gitStartedAt) == true)
+                    if (TryAddProgram(entry, memberStarts, openedPrograms) == true)
                     {
-                        members.Add(entry.ProcessId);
                         added = true;
                     }
                 }
@@ -167,16 +179,16 @@ namespace Bough.Core.Git
             return added;
         }
 
-        private static bool IsNewProgram(ProcessEntry entry, HashSet<uint> members)
+        private static bool IsNewProgram(ProcessEntry entry, Dictionary<uint, long> memberStarts)
         {
-            if (members.Contains(entry.ProcessId) == true)
+            if (memberStarts.ContainsKey(entry.ProcessId) == true)
             {
                 return false;
             }
-            return members.Contains(entry.ParentProcessId);
+            return memberStarts.ContainsKey(entry.ParentProcessId);
         }
 
-        private bool TryAddProgram(ProcessEntry entry, long gitStartedAt)
+        private bool TryAddProgram(ProcessEntry entry, Dictionary<uint, long> memberStarts, List<SafeProcessHandle> openedPrograms)
         {
             // The console host ends by itself after the last program that uses it. A program that loses it early fails to start.
             if (entry.FileName == _consoleHostName)
@@ -184,8 +196,18 @@ namespace Bough.Core.Git
                 return false;
             }
 
-            using SafeProcessHandle program = OpenProcess(_groupAccess, false, entry.ProcessId);
+            SafeProcessHandle program = OpenProcess(_groupAccess, false, entry.ProcessId);
+            openedPrograms.Add(program);
             if (program.IsInvalid == true)
+            {
+                return false;
+            }
+            // The number can belong to another program since the list was read. Only what the handle itself reports counts.
+            if (NtQueryInformationProcess(program, _basicInformation, out ProcessBasics basics, Marshal.SizeOf<ProcessBasics>(), IntPtr.Zero) != 0)
+            {
+                return false;
+            }
+            if (memberStarts.TryGetValue((uint)basics.ParentProcessId, out long parentStartedAt) == false)
             {
                 return false;
             }
@@ -193,12 +215,17 @@ namespace Bough.Core.Git
             {
                 return false;
             }
-            // Windows reuses process numbers. An older program only names a parent that had the same number before.
-            if (startedAt < gitStartedAt)
+            // An older program only names a parent that had the same number before.
+            if (startedAt < parentStartedAt)
             {
                 return false;
             }
-            return AssignProcessToJobObject(_job, program);
+            if (AssignProcessToJobObject(_job, program) == false)
+            {
+                return false;
+            }
+            memberStarts.Add(entry.ProcessId, startedAt);
+            return true;
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -227,6 +254,21 @@ namespace Bough.Core.Git
 
         [DllImport("kernel32.dll", ExactSpelling = true)]
         private static extern bool GetProcessTimes(SafeProcessHandle process, out long startedAt, out long endedAt, out long kernelTime, out long userTime);
+
+        [DllImport("ntdll.dll", ExactSpelling = true)]
+        private static extern int NtQueryInformationProcess(SafeProcessHandle process, int informationClass, out ProcessBasics information, int size, IntPtr returnedSize);
+
+        // The layout of PROCESS_BASIC_INFORMATION.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ProcessBasics
+        {
+            public IntPtr ExitStatus;
+            public IntPtr EnvironmentBlock;
+            public UIntPtr AffinityMask;
+            public IntPtr BasePriority;
+            public UIntPtr ProcessId;
+            public UIntPtr ParentProcessId;
+        }
 
         // The layout of JOBOBJECT_BASIC_ACCOUNTING_INFORMATION.
         [StructLayout(LayoutKind.Sequential)]

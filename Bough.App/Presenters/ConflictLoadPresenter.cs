@@ -85,28 +85,16 @@ namespace Bough.App.Presenters
             bool isRevertConflict = _model.IsRevertOperationInProgress;
             string currentChangeLabel = _stringHelper.GetString("CurrentChange");
             string incomingChangeLabel = _stringHelper.GetString("IncomingChange");
-            string currentSourceLabel = repository.CurrentBranch;
-            string incomingSourceLabel = incomingChangeLabel;
             if (isRebaseConflict)
             {
                 currentChangeLabel = _stringHelper.GetString("RebaseTargetChange");
                 incomingChangeLabel = _stringHelper.GetString("RebaseReplayChange");
-                currentSourceLabel = _stringHelper.GetString("RebaseTargetSource");
-                incomingSourceLabel = _stringHelper.GetString("RebaseReplaySource");
             }
-
-            string incomingIndexSource = _stringHelper.GetString("ConflictIncomingIndexStage3");
-            if (isRebaseConflict == false)
+            else if (isRevertConflict)
             {
-                if (isRevertConflict)
-                {
-                    incomingChangeLabel = _stringHelper.GetString("RevertIncomingChange");
-                    incomingSourceLabel = incomingChangeLabel;
-                    incomingIndexSource = _stringHelper.GetString("RevertIncomingIndexSource");
-                }
+                incomingChangeLabel = _stringHelper.GetString("RevertIncomingChange");
             }
-            GitConflictFile conflict = await _repositoryService.LoadConflictAsync(repository, file.RelativePath,
-                currentSourceLabel, incomingSourceLabel, incomingIndexSource);
+            GitConflictFile conflict = await _repositoryService.LoadConflictAsync(repository, file.RelativePath);
             if (loadVersion != _model.ConflictLoadVersion)
             {
                 return;
@@ -151,8 +139,7 @@ namespace Bough.App.Presenters
             {
                 return;
             }
-            _model.ApplyConflictDocument(conflict, parsed.Document, parsed.InitialResult,
-                isRebaseConflict, currentSourceLabel, incomingSourceLabel, incomingIndexSource);
+            _model.ApplyConflictDocument(conflict, parsed.Document, parsed.InitialResult, isRebaseConflict);
         }
     }
 }

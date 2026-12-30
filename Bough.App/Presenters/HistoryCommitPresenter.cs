@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Bough.Core.Git;
 using Bough.Core.Git.Models;
@@ -9,6 +10,9 @@ namespace Bough.App.Presenters
     {
         private readonly GitCommitInspectionService _inspectionService;
         private readonly GitCommitMessageService _messageService;
+        private CancellationTokenSource _commitCancellation;
+        private CancellationTokenSource _changesCancellation;
+        private Task _lastRead = Task.CompletedTask;
         private int _requestVersion;
 
         public HistoryCommitPresenter(GitCommitInspectionService inspectionService, GitCommitMessageService messageService)
@@ -20,6 +24,7 @@ namespace Bough.App.Presenters
         public void Invalidate()
         {
             _requestVersion++;
+            _commitCancellation?.Cancel();
         }
 
         public bool IsCurrent(int requestVersion)
@@ -27,22 +32,67 @@ namespace Bough.App.Presenters
             return requestVersion == _requestVersion;
         }
 
-        public async Task<HistoryCommitResult> LoadAsync(GitRepository repository, string commitHash)
+        // A newer selection cancels the running read and starts after it has ended, so one Git read runs at a time.
+        public Task<HistoryCommitResult> LoadAsync(GitRepository repository, string commitHash)
         {
             int requestVersion = ++_requestVersion;
+            _commitCancellation?.Cancel();
+            _changesCancellation?.Cancel();
+            Task<HistoryCommitResult> read = ReadCommitAsync(_lastRead, requestVersion, repository, commitHash);
+            _lastRead = read;
+            return read;
+        }
+
+        // The caller compares its own selection before it uses the result or the error.
+        public Task<GitCommitFileChanges> GetChangedFilesAsync(GitRepository repository, string commitHash, string parentHash)
+        {
+            _changesCancellation?.Cancel();
+            Task<GitCommitFileChanges> read = ReadChangesAsync(_lastRead, repository, commitHash, parentHash);
+            _lastRead = read;
+            return read;
+        }
+
+        private async Task<HistoryCommitResult> ReadCommitAsync(Task previous, int requestVersion, GitRepository repository, string commitHash)
+        {
+            using CancellationTokenSource cancellation = new();
+            _commitCancellation = cancellation;
+            CancellationToken token = cancellation.Token;
             try
             {
-                GitCommitInspection inspection = await Task.Run(() => _inspectionService.GetCommitAsync(repository, commitHash));
-                if (IsCurrent(requestVersion) == false)
-                {
-                    return new HistoryCommitResult(requestVersion, false, null, null, null);
-                }
-                string message = await Task.Run(() => _messageService.GetMessageAsync(repository, commitHash));
+                await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                GitCommitInspection inspection = await Task.Run(() => _inspectionService.GetCommitAsync(repository, commitHash, token), token);
+                string message = await Task.Run(() => _messageService.GetMessageAsync(repository, commitHash, token), token);
                 return new HistoryCommitResult(requestVersion, IsCurrent(requestVersion), inspection, message, null);
             }
             catch (Exception exception)
             {
                 return new HistoryCommitResult(requestVersion, IsCurrent(requestVersion), null, null, exception);
+            }
+            finally
+            {
+                if (ReferenceEquals(_commitCancellation, cancellation) == true)
+                {
+                    _commitCancellation = null;
+                }
+            }
+        }
+
+        private async Task<GitCommitFileChanges> ReadChangesAsync(Task previous, GitRepository repository, string commitHash, string parentHash)
+        {
+            using CancellationTokenSource cancellation = new();
+            _changesCancellation = cancellation;
+            CancellationToken token = cancellation.Token;
+            try
+            {
+                await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                return await Task.Run(() => _inspectionService.GetChangedFilesAsync(repository, commitHash, parentHash, token), token);
+            }
+            finally
+            {
+                if (ReferenceEquals(_changesCancellation, cancellation) == true)
+                {
+                    _changesCancellation = null;
+                }
             }
         }
     }

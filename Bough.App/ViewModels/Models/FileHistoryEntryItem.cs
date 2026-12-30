@@ -16,7 +16,7 @@ namespace Bough.App.ViewModels.Models
         public GitFileHistoryEntry Entry { get; }
         public string Author { get { return Entry.Author; } }
         public string Title { get { return Entry.Title; } }
-        public string Date { get { return Entry.AuthoredAt.ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture); } }
+        public string Date { get { return Entry.AuthoredAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture); } }
         public string ShortHash { get { return Entry.CommitHash.Substring(0, 8); } }
         public string Path { get { return Entry.Path; } }
         public string Status { get { return Entry.Status; } }

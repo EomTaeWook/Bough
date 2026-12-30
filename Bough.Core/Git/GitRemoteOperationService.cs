@@ -21,6 +21,7 @@ namespace Bough.Core.Git
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
         private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "HEAD" };
+        private static readonly string[] _findHeadArguments = new string[] { "rev-parse", "--verify", "--quiet", "HEAD" };
         private static readonly string[] _fetchHeadArguments = new string[] { "rev-parse", "--verify", "FETCH_HEAD^{commit}" };
         private static readonly string[] _remoteReferencesArguments = new string[] { "for-each-ref", "--format=%(refname:short)%00%(objectname)", "refs/remotes", "refs/tags" };
 
@@ -37,7 +38,7 @@ namespace Bough.Core.Git
             ArgumentNullException.ThrowIfNull(repository);
             GitCommandResult remoteResult = await _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
             string[] remotes = remoteResult.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            GitCommandResult branchResult = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult branchResult = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             string branch = string.Empty;
             if (branchResult.ExitCode == 0)
             {
@@ -118,7 +119,7 @@ namespace Bough.Core.Git
             }
             else
             {
-                GitCommandResult headResult = await _runner.RunAsync(repository.RootPath, _verifyHeadArguments, true, cancellationToken);
+                GitCommandResult headResult = await _runner.RunQueryAsync(repository.RootPath, _findHeadArguments, cancellationToken);
                 if (headResult.ExitCode == 0)
                 {
                     head = headResult.Output.Trim();
@@ -273,7 +274,15 @@ namespace Bough.Core.Git
                 }
             }
 
-            Dictionary<string, string> after = await ReadReferencesAsync(repository, cancellationToken);
+            Dictionary<string, string> after;
+            try
+            {
+                after = await ReadReferencesAsync(repository, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                return new GitFetchResult(Array.Empty<string>(), Array.Empty<string>(), succeeded.ToArray(), failed.ToArray()) { ReferenceError = exception };
+            }
             ArrayQueue<string> updated = [];
             ArrayQueue<string> removed = [];
             foreach (KeyValuePair<string, string> reference in after)

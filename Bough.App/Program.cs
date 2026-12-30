@@ -5,6 +5,8 @@ using System;
 using System.IO;
 using System.Globalization;
 using Bough.App.Infrastructure.Updates;
+using Bough.App.Localization;
+using Bough.App.Persistence;
 using Dignus.DependencyInjection;
 using Dignus.DependencyInjection.Extensions;
 
@@ -20,7 +22,7 @@ namespace Bough.App
         public static void Main(string[] args)
         {
             // Updater helper runs from a temporary copy of the same published single executable.
-            // It does not initialize Avalonia, user settings, Git services, or the logger.
+            // It does not initialize Avalonia, Git services, or the logger. It reads the language only to report a failure.
             if (args.Length > 0)
             {
                 if (args[0] == "--bough-update-helper")
@@ -35,6 +37,10 @@ namespace Bough.App
                     IServiceProvider updateProvider = updateServices.Build();
                     ApplicationUpdateInstaller installer = updateProvider.GetService<ApplicationUpdateInstaller>();
                     Environment.ExitCode = installer.RunHelperAsync(args[1]).GetAwaiter().GetResult();
+                    if (installer.UnreportedFailure != null)
+                    {
+                        installer.ShowFailure(GetUpdateFailureText(installer.UnreportedFailure));
+                    }
                     return;
                 }
                 if (args[0] == "--bough-update-cleanup")
@@ -50,7 +56,7 @@ namespace Bough.App
                     if (args.Length == 4)
                     {
                         // Only locally generated stable failure codes are accepted as startup input.
-                        if (args[3] == "AppUpdateCoreReplaceFailed" || args[3] == "AppUpdateLaunchFailed")
+                        if (args[3] == "AppUpdateCoreReplaceFailed" || args[3] == "AppUpdateLaunchFailed" || args[3] == "AppUpdateCorePrepareFailed")
                         {
                             UpdateStartupErrorCode = args[3];
                         }
@@ -64,6 +70,14 @@ namespace Bough.App
                 // UI lifetime has finished; disk authorization work does not block UI input.
                 app.CompleteUpdateShutdownAsync().GetAwaiter().GetResult();
             }
+        }
+
+        private static string GetUpdateFailureText(ApplicationUpdateException failure)
+        {
+            TemplateDataLoader templateDataLoader = new();
+            templateDataLoader.Load();
+            StringHelper strings = new(new StringLanguageSelection(new LanguageSettingsStore().SelectedLanguage));
+            return new GitErrorLocalizer(strings).GetDisplayMessage(failure);
         }
 
         public static AppBuilder BuildAvaloniaApp()

@@ -89,7 +89,8 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task SaveSelectedAccountAsync(GitRepository repository, string remoteName, string userName, CancellationToken cancellationToken = default)
+        // The account is stored for the address of the remote, so it must still be the address that the user saw.
+        public async Task SaveSelectedAccountAsync(GitRepository repository, string remoteName, string expectedUrl, string userName, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             if (string.IsNullOrWhiteSpace(remoteName))
@@ -114,6 +115,11 @@ namespace Bough.Core.Git
             if (remote.CanSelect == false)
             {
                 throw new GitException(remote.UnavailableReasonCode, null, Array.Empty<object>());
+            }
+
+            if (remote.FetchUrl != expectedUrl)
+            {
+                throw new GitException("GitHubRemoteUrlChanged", null, remoteName);
             }
 
             string key = GetCredentialKey(remote.FetchUrl);

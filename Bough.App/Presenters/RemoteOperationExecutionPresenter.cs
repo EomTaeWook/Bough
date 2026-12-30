@@ -271,6 +271,10 @@ namespace Bough.App.Presenters
                 {
                     updated = string.Join(", ", changed);
                 }
+                if (result.ReferenceError != null)
+                {
+                    updated = _strings.GetString("RemoteReferenceChangesUnknown");
+                }
                 string message = _strings.Format("RemoteFetchResult", succeeded, updated);
                 if (result.FailedRemotes.Count > 0)
                 {
@@ -291,7 +295,17 @@ namespace Bough.App.Presenters
                     }
                     return new OperationExecutionResult(new LocalizedText("RemoteFetchFailedSummary", string.Join(", ", result.FailedRemotes.Select(failure => failure.Remote))), RemoteOperationOutcome.Failed, message);
                 }
-                return new OperationExecutionResult(new LocalizedText("RemoteFetchResult", succeeded, updated), RemoteOperationOutcome.Succeeded, fetchedUpstream: fetchedUpstream);
+                LocalizedText fetched = new("RemoteFetchResult", succeeded, updated);
+                if (result.ReferenceError == null)
+                {
+                    return new OperationExecutionResult(fetched, RemoteOperationOutcome.Succeeded, fetchedUpstream: fetchedUpstream);
+                }
+                if (result.ReferenceError is OperationCanceledException)
+                {
+                    // The state check that follows is canceled too and says so.
+                    return new OperationExecutionResult(new LocalizedText("RemoteFetchCompleted"), RemoteOperationOutcome.Succeeded, fetchedUpstream: fetchedUpstream);
+                }
+                return new OperationExecutionResult(new LocalizedText("RemoteStateRefreshFailed", fetched, new LocalizedText(result.ReferenceError)), RemoteOperationOutcome.RefreshFailed, fetchedUpstream: fetchedUpstream);
             });
         }
 
@@ -503,7 +517,7 @@ namespace Bough.App.Presenters
                 }
                 if (_model.HasNoOutgoingPushCommits)
                 {
-                    _model.StatusText = _model.PushAvailabilityText;
+                    _model.SetLocalizedStatusText(_model.GetNoNewCommitsText());
                     _model.LastOperationOutcome = RemoteOperationOutcome.NoNewCommits;
                     return false;
                 }
@@ -699,7 +713,7 @@ namespace Bough.App.Presenters
                 {
                     _model.SetLocalizedOperationStageText(new LocalizedText("RemoteStageComplete"));
                 }
-                if (completedResult.Outcome == RemoteOperationOutcome.Succeeded || completedResult.Outcome == RemoteOperationOutcome.PartiallySucceeded)
+                if (completedResult.Outcome == RemoteOperationOutcome.Succeeded || completedResult.Outcome == RemoteOperationOutcome.PartiallySucceeded || completedResult.Outcome == RemoteOperationOutcome.RefreshFailed)
                 {
                     _model.NotifyOperationCompleted(updated);
                 }

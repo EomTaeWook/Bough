@@ -12,6 +12,8 @@ namespace Bough.Core.Git
 {
     public class GitSettingsService
     {
+        // The name is already stored when the email could not be stored.
+        public const string AuthorEmailFailedCode = "GitAuthorEmailSaveFailed";
         private static readonly string[] _versionArguments = new string[] { "--version" };
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private readonly GitCommandRunner _runner;
@@ -158,7 +160,14 @@ namespace Bough.Core.Git
                 scope = "--global";
             }
             await WriteConfigAsync(repository, scope, "user.name", name, cancellationToken);
-            await WriteConfigAsync(repository, scope, "user.email", email, cancellationToken);
+            try
+            {
+                await WriteConfigAsync(repository, scope, "user.email", email, cancellationToken);
+            }
+            catch (Exception exception)
+            {
+                throw new GitException(AuthorEmailFailedCode, exception, Array.Empty<object>());
+            }
         }
 
         private async Task<string> ReadConfigAsync(GitRepository repository, string scope, string key, CancellationToken cancellationToken)

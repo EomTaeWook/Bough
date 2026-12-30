@@ -36,13 +36,13 @@ namespace Bough.App.Presenters
                 token => _referenceService.DeleteRemoteBranchAsync(repository, branch, token), applyResult);
         }
 
-        public Task<bool> CreateTagAsync(GitRepository repository, string name, string operationName,
+        public Task<bool> CreateTagAsync(GitRepository repository, string name, string commitHash, string operationName,
             Func<Task<bool>> applyResult)
         {
             return _operationQueue.EnqueueAsync(repository.RootPath, operationName, async token =>
             {
                 token.ThrowIfCancellationRequested();
-                await _referenceService.CreateLightweightTagAsync(repository, name, "HEAD");
+                await _referenceService.CreateLightweightTagAsync(repository, name, commitHash);
                 return await applyResult();
             });
         }
@@ -112,11 +112,11 @@ namespace Bough.App.Presenters
                 () => _actionService.TrackRemoteAsync(repository, branch, localName), runAndApply);
         }
 
-        public Task<bool> CreateBranchAsync(GitRepository repository, string name, string operationName,
+        public Task<bool> CreateBranchAsync(GitRepository repository, string name, string commitHash, string operationName,
             ReferenceBranchRunner runAndApply)
         {
             return RunBranchChangeAsync(repository, operationName,
-                () => _referenceService.CreateBranchAsync(repository, name, "HEAD"), runAndApply);
+                () => _referenceService.CreateBranchAsync(repository, name, commitHash), runAndApply);
         }
 
         private Task<bool> RunDeletionAsync(GitRepository repository, string operationName,

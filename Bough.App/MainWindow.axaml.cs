@@ -116,6 +116,7 @@ namespace Bough.App
             RemoteOperationsPanel.GetRepositoryRequestVersion = () => _viewModel.RepositoryRequestVersion;
             RemoteOperationsPanel.OperationFinishedAsync = _viewModel.HandleRemoteOperationFinishedAsync;
             RemoteOperationsPanel.TagPushRequestedAsync = RequestTagPushAsync;
+            RemoteOperationsPanel.OperationNotStarted = _viewModel.ReportActionNotStarted;
             _viewModel.PushAfterCommitRequestedAsync = PushAfterCommitAsync;
             _viewModel.References.SubmoduleOpenRequested += OnSubmoduleOpenRequested;
             _viewModel.ConflictWindowRequested += OpenConflictWindow;
@@ -136,6 +137,7 @@ namespace Bough.App
                 _startupUpdateCheckCancellation?.Cancel();
                 _viewModel.StopTagPushCandidates();
                 RemoteOperationsPanel.TagPushRequestedAsync = null;
+                RemoteOperationsPanel.OperationNotStarted = null;
                 _viewModel.PushAfterCommitRequestedAsync = null;
                 _viewModel.RemoteOperations.PropertyChanged -= OnRemoteOperationsPropertyChanged;
                 _viewModel.GitSettings.PropertyChanged -= OnGitSettingsPropertyChanged;
@@ -844,32 +846,38 @@ namespace Bough.App
             {
                 return;
             }
+            bool targetChanged = false;
             if (request != _viewModel.RepositoryRequestVersion)
             {
-                return;
+                targetChanged = true;
             }
             if (ReferenceEquals(_viewModel.CurrentRepository, repository) == false)
             {
-                return;
+                targetChanged = true;
             }
             if (ReferenceEquals(_viewModel.RevertState, state) == false)
             {
-                return;
+                targetChanged = true;
             }
             if (ReferenceEquals(_conflictWindow, window) == false)
             {
-                return;
+                targetChanged = true;
             }
             if (_viewModel.Conflicts.CurrentFilePath != path)
             {
-                return;
+                targetChanged = true;
             }
             if (_viewModel.Conflicts.ResultText != draft)
             {
-                return;
+                targetChanged = true;
             }
             if (_viewModel.Conflicts.IsResultFileDeleted != draftDeleted)
             {
+                targetChanged = true;
+            }
+            if (targetChanged == true)
+            {
+                _viewModel.ReportActionNotStarted("MainRevertAbortTitle");
                 return;
             }
             GitRevertResult result = await _viewModel.AbortRevertAsync(repository, state, request, path, draft);
@@ -1006,26 +1014,13 @@ namespace Bough.App
             {
                 return;
             }
-            if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
-            {
-                return;
-            }
             ReferenceExplorerViewModel references = _viewModel.References;
-            GitRepository referenceRepository = references.CurrentRepository;
-            if (referenceRepository == null)
-            {
-                return;
-            }
-            StringComparison pathComparison = StringComparison.Ordinal;
-            if (OperatingSystem.IsWindows() == true)
-            {
-                pathComparison = StringComparison.OrdinalIgnoreCase;
-            }
-            if (string.Equals(referenceRepository.RootPath, repository.RootPath, pathComparison) == false)
-            {
-                return;
-            }
             int referenceBindingVersion = references.ReferenceBindingVersion;
+            if (IsTagPushTarget(repository, repositoryRequestVersion, referenceBindingVersion) == false)
+            {
+                _viewModel.ReportActionNotStarted("TagPushTitle");
+                return;
+            }
             OnRemoteDialogOpening();
             try
             {
@@ -1034,20 +1029,9 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
+                if (IsTagPushTarget(repository, repositoryRequestVersion, referenceBindingVersion) == false)
                 {
-                    return;
-                }
-                if (referenceBindingVersion != references.ReferenceBindingVersion)
-                {
-                    return;
-                }
-                if (references.CurrentRepository == null)
-                {
-                    return;
-                }
-                if (string.Equals(references.CurrentRepository.RootPath, repository.RootPath, pathComparison) == false)
-                {
+                    _viewModel.ReportActionNotStarted("TagPushTitle");
                     return;
                 }
                 await references.RefreshAsync(updateStatus: false);
@@ -1055,20 +1039,9 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
+                if (IsTagPushTarget(repository, repositoryRequestVersion, referenceBindingVersion) == false)
                 {
-                    return;
-                }
-                if (references.CurrentRepository == null)
-                {
-                    return;
-                }
-                if (referenceBindingVersion != references.ReferenceBindingVersion)
-                {
-                    return;
-                }
-                if (string.Equals(references.CurrentRepository.RootPath, repository.RootPath, pathComparison) == false)
-                {
+                    _viewModel.ReportActionNotStarted("TagPushTitle");
                     return;
                 }
                 await GitActionDialogs.RequestTagPushAsync(this, references, repository);
@@ -1079,19 +1052,7 @@ namespace Bough.App
                 {
                     return;
                 }
-                if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
-                {
-                    return;
-                }
-                if (references.CurrentRepository == null)
-                {
-                    return;
-                }
-                if (referenceBindingVersion != references.ReferenceBindingVersion)
-                {
-                    return;
-                }
-                if (string.Equals(references.CurrentRepository.RootPath, repository.RootPath, pathComparison) == false)
+                if (IsTagPushTarget(repository, repositoryRequestVersion, referenceBindingVersion) == false)
                 {
                     return;
                 }
@@ -1105,6 +1066,24 @@ namespace Bough.App
                     OnRemoteDialogClosed();
                 }
             }
+        }
+
+        private bool IsTagPushTarget(GitRepository repository, int repositoryRequestVersion, int referenceBindingVersion)
+        {
+            if (_viewModel.IsCurrentRootRequest(repository.RootPath, repositoryRequestVersion) == false)
+            {
+                return false;
+            }
+            ReferenceExplorerViewModel references = _viewModel.References;
+            if (references.CurrentRepository == null)
+            {
+                return false;
+            }
+            if (referenceBindingVersion != references.ReferenceBindingVersion)
+            {
+                return false;
+            }
+            return _viewModel.IsCurrentRoot(references.CurrentRepository.RootPath);
         }
 
         private async void OnSubmoduleOpenRequested(GitRepository parentRepository, GitSubmodule submodule)
@@ -1238,7 +1217,7 @@ namespace Bough.App
                 return;
             }
             CloseRepositoryMenus();
-            if (item.RootPath != _viewModel.CurrentRepositoryRoot)
+            if (_viewModel.IsCurrentRoot(item.RootPath) == false)
             {
                 if (await CloseConflictWindowForRepositoryChangeAsync() == false)
                 {
@@ -1262,7 +1241,13 @@ namespace Bough.App
             {
                 return;
             }
-            if (item.RootPath == _viewModel.CurrentRepositoryRoot)
+            if (_viewModel.IsBusy == true)
+            {
+                // The view model explains why nothing is removed, so the conflict window stays open.
+                _viewModel.RemoveRepository(item);
+                return;
+            }
+            if (_viewModel.IsCurrentRoot(item.RootPath) == true)
             {
                 CloseRepositoryMenus();
                 if (await CloseConflictWindowForRepositoryChangeAsync() == false)

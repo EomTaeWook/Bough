@@ -123,7 +123,15 @@ namespace Bough.App.Presenters
                     await _installer.CancelAsync(plan).ConfigureAwait(false);
                     return;
                 }
-                await _installer.AuthorizeAfterShutdownAsync(plan).ConfigureAwait(false);
+                try
+                {
+                    await _installer.AuthorizeAfterShutdownAsync(plan).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // The helper replaces nothing without the authorization, so this application has to open again by itself.
+                    _installer.ReopenAfterFailure(plan);
+                }
             }
             finally
             {

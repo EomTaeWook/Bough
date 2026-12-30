@@ -94,6 +94,8 @@ namespace Bough.App.Views
             Button cancel = new() { Content = TagText("ReferenceCancel", stringHelper), IsCancel = true };
             Button push = new() { Content = TagText("TagPushAction", stringHelper), IsDefault = true };
             LocalizedText failure = null;
+            // The push failure stays while the tags are read again, because that read can fail too.
+            LocalizedText pushFailure = null;
             Task<LocalizedText> operation = null;
             Task<IReadOnlyList<GitTag>> candidateLookup = null;
             IReadOnlyList<GitTag> candidates = null;
@@ -115,7 +117,7 @@ namespace Bough.App.Views
                 {
                     lookingUp = candidateLookup.IsCompleted == false;
                 }
-                LocalizedText currentFailure = failure;
+                LocalizedText currentFailure = LocalizedText.Lines(pushFailure, failure);
                 bool valid = candidates != null;
                 if (candidates != null)
                 {
@@ -311,8 +313,16 @@ namespace Bough.App.Views
             }
 
             tags.SelectionChanged += delegate { Render(); };
-            remotes.SelectionChanged += async delegate { await LoadCandidatesAsync(); };
-            reload.Click += async delegate { await LoadCandidatesAsync(); };
+            remotes.SelectionChanged += async delegate
+            {
+                pushFailure = null;
+                await LoadCandidatesAsync();
+            };
+            reload.Click += async delegate
+            {
+                pushFailure = null;
+                await LoadCandidatesAsync();
+            };
             cancel.Click += delegate { dialog.Close(false); };
             push.Click += async delegate
             {
@@ -350,43 +360,20 @@ namespace Bough.App.Views
                     return;
                 }
                 GitTag tag = localTags[tags.SelectedIndex];
+                pushFailure = null;
                 operation = viewModel.PushTagAsync(repository, tag, remoteName);
                 Render();
-                failure = await operation;
+                pushFailure = await operation;
                 if (closed == true)
                 {
                     return;
                 }
-                if (failure == null)
+                if (pushFailure == null)
                 {
                     dialog.Close(true);
                     return;
                 }
-                LocalizedText operationFailure = failure;
-                Task candidateRefresh = LoadCandidatesAsync();
-                int refreshVersion = lookupVersion;
-                await candidateRefresh;
-                if (closed == true)
-                {
-                    return;
-                }
-                if (refreshVersion != lookupVersion)
-                {
-                    return;
-                }
-                if (bindingVersion != viewModel.ReferenceBindingVersion)
-                {
-                    return;
-                }
-                if (remotes.SelectedItem as string != remoteName)
-                {
-                    return;
-                }
-                if (failure == null)
-                {
-                    failure = operationFailure;
-                    Render();
-                }
+                await LoadCandidatesAsync();
             };
             dialog.Closing += delegate(object sender, WindowClosingEventArgs eventArgs)
             {
@@ -612,11 +599,29 @@ namespace Bough.App.Views
             rename.Classes.Add("primary");
             BranchCreationPresenter presenter = new(submit);
 
+            // One reference gets one new name, so the next request waits until the running one has failed.
+            bool CanSubmit()
+            {
+                if (presenter.IsInputClosed == true)
+                {
+                    return false;
+                }
+                if (presenter.ProcessingName != null)
+                {
+                    return false;
+                }
+                if (presenter.PendingCount > 0)
+                {
+                    return false;
+                }
+                return string.IsNullOrWhiteSpace(name.Text) == false;
+            }
+
             void UpdateControls()
             {
                 name.IsEnabled = presenter.IsInputClosed == false;
                 cancel.IsEnabled = presenter.IsInputClosed == false;
-                rename.IsEnabled = presenter.IsInputClosed == false && string.IsNullOrWhiteSpace(name.Text) == false;
+                rename.IsEnabled = CanSubmit();
                 ApplyPrimaryButtonColors(dialog, rename, true);
                 progress.IsVisible = presenter.ProcessingName != null;
                 if (presenter.ProcessingName == null)
@@ -690,11 +695,7 @@ namespace Bough.App.Views
             };
             rename.Click += delegate
             {
-                if (presenter.IsInputClosed)
-                {
-                    return;
-                }
-                if (string.IsNullOrWhiteSpace(name.Text))
+                if (CanSubmit() == false)
                 {
                     return;
                 }

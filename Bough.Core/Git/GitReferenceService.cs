@@ -142,6 +142,7 @@ namespace Bough.Core.Git
         {
             ArgumentNullException.ThrowIfNull(repository);
             string currentBranch = "Detached HEAD";
+            string headCommitHash = string.Empty;
             ArrayQueue<GitLocalBranch> branches = [];
             GitCommandResult remoteResult = await _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
             string[] remoteNames = SplitLines(remoteResult.Output);
@@ -167,6 +168,7 @@ namespace Bough.Core.Git
                     if (isCurrent)
                     {
                         currentBranch = name;
+                        headCommitHash = fields[1];
                         foundCurrentBranch = true;
                     }
                     continue;
@@ -220,10 +222,15 @@ namespace Bough.Core.Git
 
             if (foundCurrentBranch == false)
             {
-                GitCommandResult headResult = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+                GitCommandResult headResult = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
                 if (headResult.ExitCode == 0)
                 {
                     currentBranch = headResult.Output.Trim();
+                }
+                else
+                {
+                    GitCommandResult detachedHead = await _runner.RunAsync(repository.RootPath, _verifyHeadArguments, false, cancellationToken);
+                    headCommitHash = detachedHead.Output.Trim();
                 }
             }
 
@@ -246,14 +253,14 @@ namespace Bough.Core.Git
 
             IReadOnlyList<GitSubmodule> submodules = await ReadSubmodulesAsync(repository, cancellationToken);
             GitTag[] newestTags = tags.OrderByDescending(tag => tag.Name, _tagNameComparer).ToArray();
-            return new GitReferenceSnapshot(currentBranch, branches.ToArray(), remotes.ToArray(), newestTags, submodules);
+            return new GitReferenceSnapshot(currentBranch, headCommitHash, branches.ToArray(), remotes.ToArray(), newestTags, submodules);
         }
 
         public async Task<GitRepository> SwitchBranchAsync(GitRepository repository, string branchName, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             ArgumentException.ThrowIfNullOrWhiteSpace(branchName);
-            GitCommandResult current = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult current = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             if (current.ExitCode == 0)
             {
                 if (string.Equals(current.Output.Trim(), branchName, StringComparison.Ordinal))
@@ -304,7 +311,7 @@ namespace Bough.Core.Git
             ArgumentNullException.ThrowIfNull(repository);
             ArgumentNullException.ThrowIfNull(branch);
 
-            GitCommandResult current = await _runner.RunAsync(repository.RootPath, _currentBranchArguments, true, cancellationToken);
+            GitCommandResult current = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             if (current.ExitCode == 0)
             {
                 if (string.Equals(current.Output.Trim(), branch.Name, StringComparison.Ordinal))
@@ -353,8 +360,53 @@ namespace Bough.Core.Git
             ArgumentNullException.ThrowIfNull(branch);
 
             string branchReference = $"refs/heads/{branch.Name}";
+            GitCommandResult addresses = await _runner.RunAsync(repository.RootPath, new string[] { "remote", "get-url", "--push", "--all", "--", branch.RemoteName }, true, cancellationToken);
+            string[] pushUrls = SplitLines(addresses.Output);
+            if (addresses.ExitCode != 0 || pushUrls.Length == 0)
+            {
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, addresses.Error.Trim());
+            }
+
+            // Git deletes the branch at every push address, which can differ from the address that it fetches from.
+            foreach (string pushUrl in pushUrls)
+            {
+                await VerifyRemoteBranchAsync(repository, branch, branchReference, pushUrl, cancellationToken);
+            }
+
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath,
+                new string[] { "push", "--porcelain", $"--force-with-lease={branchReference}:{branch.CommitHash}", branch.RemoteName, $":{branchReference}" }, true, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                string error = result.Error.Trim();
+                foreach (string pushUrl in pushUrls)
+                {
+                    error = RedactRemoteOutput(error, pushUrl);
+                }
+                if (error.Length == 0)
+                {
+                    throw new GitException("ReferenceRemoteBranchDeleteFailedWithoutOutput", null, branch.FullName, result.ExitCode);
+                }
+                throw new GitException("ReferenceRemoteBranchDeleteFailed", null, branch.FullName, error);
+            }
+
+            string trackingReference = $"refs/remotes/{branch.FullName}";
+            await _runner.RunAsync(repository.RootPath,
+                new string[] { "update-ref", "-d", trackingReference, branch.CommitHash }, true, cancellationToken);
+        }
+
+        private async Task VerifyRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, string branchReference, string pushUrl, CancellationToken cancellationToken)
+        {
             GitCommandResult remote = await _runner.RunAsync(repository.RootPath,
-                new string[] { "ls-remote", "--symref", branch.RemoteName, "HEAD", branchReference }, false, cancellationToken);
+                new string[] { "ls-remote", "--symref", "--", pushUrl, "HEAD", branchReference }, true, cancellationToken);
+            if (remote.ExitCode != 0)
+            {
+                string error = RedactRemoteOutput(remote.Error.Trim(), pushUrl);
+                if (error.Length == 0)
+                {
+                    throw new GitException("ReferenceRemoteBranchDeleteFailedWithoutOutput", null, branch.FullName, remote.ExitCode);
+                }
+                throw new GitException("ReferenceRemoteBranchDeleteFailed", null, branch.FullName, error);
+            }
             string currentHash = string.Empty;
             foreach (string line in remote.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -376,22 +428,6 @@ namespace Bough.Core.Git
             {
                 throw new GitException("ReferenceRemoteBranchDeleteChanged", null, branch.FullName);
             }
-
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath,
-                new string[] { "push", "--porcelain", $"--force-with-lease={branchReference}:{branch.CommitHash}", branch.RemoteName, $":{branchReference}" }, true, cancellationToken);
-            if (result.ExitCode != 0)
-            {
-                string error = result.Error.Trim();
-                if (error.Length == 0)
-                {
-                    throw new GitException("ReferenceRemoteBranchDeleteFailedWithoutOutput", null, branch.FullName, result.ExitCode);
-                }
-                throw new GitException("ReferenceRemoteBranchDeleteFailed", null, branch.FullName, error);
-            }
-
-            string trackingReference = $"refs/remotes/{branch.FullName}";
-            await _runner.RunAsync(repository.RootPath,
-                new string[] { "update-ref", "-d", trackingReference, branch.CommitHash }, true, cancellationToken);
         }
 
         public async Task CreateLightweightTagAsync(GitRepository repository, string tagName, string target, CancellationToken cancellationToken = default)
@@ -440,8 +476,7 @@ namespace Bough.Core.Git
                 }
             }
 
-            GitCommandResult commit = await _runner.RunAsync(repository.RootPath,
-                new string[] { "rev-parse", "--verify", "--quiet", $"{point}^{{commit}}" }, true, cancellationToken);
+            GitCommandResult commit = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", $"{point}^{{commit}}" }, cancellationToken);
             if (commit.ExitCode != 0)
             {
                 throw new GitException("ReferenceTagTargetNotFound", null, point);
@@ -486,7 +521,7 @@ namespace Bough.Core.Git
                 throw new GitException("ReferenceStartPointInvalid", null, point);
             }
 
-            GitCommandResult commitResult = await _runner.RunAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", $"{point}^{{commit}}" }, true, cancellationToken);
+            GitCommandResult commitResult = await _runner.RunQueryAsync(repository.RootPath, new string[] { "rev-parse", "--verify", "--quiet", $"{point}^{{commit}}" }, cancellationToken);
             if (commitResult.ExitCode != 0)
             {
                 throw new GitException("ReferenceStartCommitNotFound", null, point);
@@ -824,7 +859,7 @@ namespace Bough.Core.Git
             GitCommandResult remoteReferences = await _runner.RunAsync(repository.RootPath, new string[] { "ls-remote", "--refs", "--tags", "--", pushUrl }, true, cancellationToken);
             if (remoteReferences.ExitCode != 0)
             {
-                throw new GitRemoteOperationException("TagPushCandidatesLookupFailed", RedactTagDeletionOutput(remoteReferences.Error.Trim(), pushUrl), remoteName);
+                throw new GitRemoteOperationException("TagPushCandidatesLookupFailed", RedactRemoteOutput(remoteReferences.Error.Trim(), pushUrl), remoteName);
             }
             string currentPushUrl = await GetTagPushUrlAsync(repository, remoteName, cancellationToken);
             if (currentPushUrl != pushUrl)
@@ -882,7 +917,7 @@ namespace Bough.Core.Git
             {
                 if (lookup.ExitCode != 2)
                 {
-                    throw new GitRemoteOperationException("TagPushLookupFailed", RedactTagDeletionOutput(lookup.Error.Trim(), expectedPushUrl), tag.Name, remoteName);
+                    throw new GitRemoteOperationException("TagPushLookupFailed", RedactRemoteOutput(lookup.Error.Trim(), expectedPushUrl), tag.Name, remoteName);
                 }
             }
             if (lookup.ExitCode == 0)
@@ -915,7 +950,7 @@ namespace Bough.Core.Git
             GitCommandResult pushed = await _runner.RunAsync(repository.RootPath, new string[] { "push", "--porcelain", "--no-force", "--no-mirror", "--no-tags", "--no-follow-tags", "--no-prune", "--recurse-submodules=no", "--", expectedPushUrl, tag.ObjectId + ":" + tag.ReferenceName }, true, cancellationToken);
             if (pushed.ExitCode != 0)
             {
-                throw new GitRemoteOperationException("TagPushFailed", RedactTagDeletionOutput(pushed.Error.Trim(), expectedPushUrl), tag.Name, remoteName);
+                throw new GitRemoteOperationException("TagPushFailed", RedactRemoteOutput(pushed.Error.Trim(), expectedPushUrl), tag.Name, remoteName);
             }
             return true;
         }
@@ -950,7 +985,7 @@ namespace Bough.Core.Git
                 new string[] { "push", "--porcelain", "--no-follow-tags", $"--force-with-lease={preview.ReferenceName}:{preview.ObjectId}", "--", preview.PushUrl, $":{preview.ReferenceName}" }, true, cancellationToken);
             if (deleted.ExitCode != 0)
             {
-                string error = RedactTagDeletionOutput(deleted.Error.Trim(), preview.PushUrl);
+                string error = RedactRemoteOutput(deleted.Error.Trim(), preview.PushUrl);
                 throw new GitException("TagDeleteRemoteFailed", null, preview.RemoteName, preview.TagName, error);
             }
         }
@@ -1049,7 +1084,7 @@ namespace Bough.Core.Git
             }
             if (result.ExitCode != 0)
             {
-                throw new GitException("TagDeleteRemoteLookupFailed", null, remoteName, tagName, RedactTagDeletionOutput(result.Error.Trim(), pushUrl));
+                throw new GitException("TagDeleteRemoteLookupFailed", null, remoteName, tagName, RedactRemoteOutput(result.Error.Trim(), pushUrl));
             }
             foreach (string line in SplitLines(result.Output))
             {
@@ -1069,7 +1104,7 @@ namespace Bough.Core.Git
             throw new GitException("TagDeleteRemoteTagMissing", null, remoteName, tagName);
         }
 
-        private static string RedactTagDeletionOutput(string output, string pushUrl)
+        private static string RedactRemoteOutput(string output, string pushUrl)
         {
             string safe = output.Replace(pushUrl, SanitizeUrl(pushUrl), StringComparison.Ordinal);
             if (Uri.TryCreate(pushUrl, UriKind.Absolute, out Uri parsed))

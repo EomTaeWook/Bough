@@ -4,9 +4,10 @@ namespace Bough.Core.Git.Models
 {
     public class GitReferenceSnapshot
     {
-        public GitReferenceSnapshot(string currentBranch, IReadOnlyList<GitLocalBranch> branches, IReadOnlyList<GitRemote> remotes, IReadOnlyList<GitTag> tags, IReadOnlyList<GitSubmodule> submodules)
+        public GitReferenceSnapshot(string currentBranch, string headCommitHash, IReadOnlyList<GitLocalBranch> branches, IReadOnlyList<GitRemote> remotes, IReadOnlyList<GitTag> tags, IReadOnlyList<GitSubmodule> submodules)
         {
             CurrentBranch = currentBranch;
+            HeadCommitHash = headCommitHash;
             Branches = branches;
             Remotes = remotes;
             Tags = tags;
@@ -14,6 +15,8 @@ namespace Bough.Core.Git.Models
         }
 
         public string CurrentBranch { get; }
+        // Empty when the current branch has no commit yet.
+        public string HeadCommitHash { get; }
         public IReadOnlyList<GitLocalBranch> Branches { get; }
         public IReadOnlyList<GitRemote> Remotes { get; }
         public IReadOnlyList<GitTag> Tags { get; }

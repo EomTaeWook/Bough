@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -156,6 +157,8 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository> RepositoryChanged;
         public event Action<LocalizedText> ActionMessage;
         public event Action<LocalizedText> ActionCompleted;
+        // An action that failed after the screen moved on to another repository.
+        public event Action<LocalizedText> EarlierActionFailed;
         // Carries the action's own result and the message that also explains the failed read.
         public event Action<LocalizedText, LocalizedText> ActionRefreshFailed;
         public GitRepository CurrentRepository { get { return _repository; } }
@@ -595,7 +598,7 @@ namespace Bough.App.ViewModels
                 GitRevertResult result = await _actionPresenter.RevertAsync(repository, preview, mainlineParent,
                     _stringHelper.GetString("HistoryRevertAction"), async completed =>
                     {
-                        if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
+                        if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                         {
                             ReferenceRefreshRequired?.Invoke(repositoryRoot);
                             return;
@@ -610,7 +613,7 @@ namespace Bough.App.ViewModels
                         Task load = LoadAsync(completed.Repository);
                         Task expectedListLoad = _listLoadTask;
                         await load;
-                        if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
+                        if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                         {
                             return;
                         }
@@ -624,8 +627,12 @@ namespace Bough.App.ViewModels
                             throw _historyLoadError;
                         }
                     });
-                if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
+                if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                 {
+                    if (result.OperationError != null)
+                    {
+                        ReportEarlierFailure(repositoryRoot, result.OperationError);
+                    }
                     return;
                 }
                 LocalizedText notice = null;
@@ -670,15 +677,26 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (IsCurrentRevertRequest(repositoryRoot, repositoryVersion, request) == false)
+                if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                 {
+                    ReportEarlierFailure(repositoryRoot, exception);
                     return;
                 }
                 ReportActionError(exception);
             }
         }
 
-        private bool IsCurrentRevertRequest(string repositoryRoot, int repositoryVersion, int request)
+        // A newer action or another repository owns the status here, so the main window keeps this failure until the user closes it.
+        private void ReportEarlierFailure(string repositoryRoot, Exception exception)
+        {
+            if (exception is OperationCanceledException)
+            {
+                return;
+            }
+            EarlierActionFailed?.Invoke(new LocalizedText("EarlierActionFailed", Path.GetFileName(repositoryRoot), new LocalizedText(exception)));
+        }
+
+        private bool IsCurrentActionRequest(string repositoryRoot, int repositoryVersion, int request)
         {
             if (_repository == null)
             {
@@ -703,21 +721,21 @@ namespace Bough.App.ViewModels
         {
             LocalizedText success = new("HistoryResetSucceeded", preview.BranchName, preview.ShortHash);
             return await RunActionAsync(repositoryRoot, success,
-                (repository, applyResult, readFailure) => _actionPresenter.ResetAsync(repository, preview, mode, hardConfirmed, success.GetText(_stringHelper), applyResult, readFailure));
+                (repository, applyResult, readFailure) => _actionPresenter.ResetAsync(repository, preview, mode, hardConfirmed, _stringHelper.Format("HistoryResetRunning", preview.BranchName, preview.ShortHash), applyResult, readFailure));
         }
 
         public async Task<bool> SwitchDetachedAsync(string repositoryRoot, string commitHash)
         {
             LocalizedText success = new("HistoryDetachedCheckoutSucceeded", commitHash.Substring(0, 8));
             return await RunActionAsync(repositoryRoot, success,
-                (repository, applyResult, readFailure) => _actionPresenter.SwitchDetachedAsync(repository, commitHash, success.GetText(_stringHelper), applyResult, readFailure));
+                (repository, applyResult, readFailure) => _actionPresenter.SwitchDetachedAsync(repository, commitHash, _stringHelper.Format("HistoryCheckoutRunning", commitHash.Substring(0, 8)), applyResult, readFailure));
         }
 
         public async Task<bool> CreateBranchAsync(string repositoryRoot, string commitHash, string branchName, bool switchToBranch)
         {
             LocalizedText success = new("HistoryBranchCreated", branchName);
             return await RunActionAsync(repositoryRoot, success,
-                (repository, applyResult, readFailure) => _actionPresenter.CreateBranchAsync(repository, commitHash, branchName, switchToBranch, success.GetText(_stringHelper), applyResult, readFailure));
+                (repository, applyResult, readFailure) => _actionPresenter.CreateBranchAsync(repository, commitHash, branchName, switchToBranch, _stringHelper.Format("BranchCreateRunning", branchName), applyResult, readFailure));
         }
 
         public async Task<bool> CreateTagAsync(string repositoryRoot, string commitHash, string tagName, LocalizedText success)
@@ -729,7 +747,7 @@ namespace Bough.App.ViewModels
             try
             {
                 repository = RequireRepository(repositoryRoot);
-                return await _actionPresenter.CreateTagAsync(repository, commitHash, tagName, success.GetText(_stringHelper),
+                return await _actionPresenter.CreateTagAsync(repository, commitHash, tagName, _stringHelper.Format("TagCreateRunning", tagName.Trim()),
                     () =>
                     {
                         mutationSucceeded = true;
@@ -738,25 +756,17 @@ namespace Bough.App.ViewModels
             }
             catch (Exception exception)
             {
-                if (repositoryVersion != _actionRepositoryVersion)
-                {
-                    return mutationSucceeded;
-                }
-                if (request != _actionRequest)
-                {
-                    return mutationSucceeded;
-                }
                 if (repository == null)
                 {
                     ReportActionError(exception);
                     return false;
                 }
-                if (_repository == null)
+                if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (_repository.RootPath != repository.RootPath)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(repositoryRoot, exception);
+                    }
                     return mutationSucceeded;
                 }
                 if (mutationSucceeded)
@@ -815,8 +825,30 @@ namespace Bough.App.ViewModels
 
         public void ReportActionError(Exception exception)
         {
-            ErrorText = _errorLocalizer.GetDisplayMessage(exception);
-            ActionMessage?.Invoke(new LocalizedText(exception));
+            LocalizedText error = new(exception);
+            SetLocalizedErrorText(error);
+            ActionMessage?.Invoke(error);
+        }
+
+        // Saving goes on after the user selects something else, so its failure is always shown.
+        public void ReportFileSaveFailure(string repositoryRoot, Exception exception)
+        {
+            if (_repository?.RootPath != repositoryRoot)
+            {
+                ReportEarlierFailure(repositoryRoot, exception);
+                return;
+            }
+            ReportActionError(exception);
+        }
+
+        // An unread history stays marked until the list is read again. Selecting a commit does not fix it.
+        private void ClearActionErrorText()
+        {
+            if (HasFailedRead == true)
+            {
+                return;
+            }
+            ErrorText = string.Empty;
         }
 
         private GitRepository RequireRepository(string repositoryRoot)
@@ -929,20 +961,12 @@ namespace Bough.App.ViewModels
                         ReferenceRefreshRequired?.Invoke(repositoryRoot);
                     }
                 }
-                if (_repository == null)
+                if (IsCurrentActionRequest(repositoryRoot, repositoryVersion, request) == false)
                 {
-                    return mutationSucceeded;
-                }
-                if (_repository.RootPath != repositoryRoot)
-                {
-                    return mutationSucceeded;
-                }
-                if (repositoryVersion != _actionRepositoryVersion)
-                {
-                    return mutationSucceeded;
-                }
-                if (request != _actionRequest)
-                {
+                    if (mutationSucceeded == false)
+                    {
+                        ReportEarlierFailure(repositoryRoot, exception);
+                    }
                     return mutationSucceeded;
                 }
                 if (expectedListLoad != null)
@@ -1484,7 +1508,7 @@ namespace Bough.App.ViewModels
 
             _isLoadingInspection = true;
             SetDetailError(null);
-            ErrorText = string.Empty;
+            ClearActionErrorText();
             NotifyDetailState();
             HistoryCommitResult result = await _commitPresenter.LoadAsync(repository, selected.Hash);
             if (result.IsCurrent == false)
@@ -1591,11 +1615,11 @@ namespace Bough.App.ViewModels
             }
             _isLoadingChanges = true;
             SetDetailError(null);
-            ErrorText = string.Empty;
+            ClearActionErrorText();
             NotifyDetailState();
             try
             {
-                GitCommitFileChanges changes = await _inspectionService.GetChangedFilesAsync(repository, inspection.Hash, parent);
+                GitCommitFileChanges changes = await _commitPresenter.GetChangedFilesAsync(repository, inspection.Hash, parent);
                 if (request != _inspectionRequest)
                 {
                     return;
@@ -1719,7 +1743,7 @@ namespace Bough.App.ViewModels
             file.IsExpanded = true;
             try
             {
-                GitCommitFileDiff diff = await _inspectionService.GetFileDiffAsync(repository, inspection.Hash, parent, file.File);
+                GitCommitFileDiff diff = await Task.Run(() => _inspectionService.GetFileDiffAsync(repository, inspection.Hash, parent, file.File));
                 if (IsDetailRepository(repository) == false)
                 {
                     return;

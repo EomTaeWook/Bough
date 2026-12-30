@@ -230,29 +230,19 @@ namespace Bough.App.Presenters
             string incomingLabel = _model.Strings.GetString("IncomingChange");
             string rebaseCurrent = _model.Strings.GetString("RebaseTargetChange");
             string rebaseIncoming = _model.Strings.GetString("RebaseReplayChange");
-            string rebaseCurrentSource = _model.Strings.GetString("RebaseTargetSource");
-            string rebaseIncomingSource = _model.Strings.GetString("RebaseReplaySource");
             string revertIncoming = _model.Strings.GetString("RevertIncomingChange");
-            string incomingIndexSource = _model.Strings.GetString("ConflictIncomingIndexStage3");
-            string revertIndexSource = _model.Strings.GetString("RevertIncomingIndexSource");
             return Task.Run(async () =>
             {
                 List<ConflictBatchFileSnapshot> files = new();
                 bool isRebase = await _repositoryService.IsRebaseInProgressAsync(repository);
-                string currentSource = repository.CurrentBranch;
-                string incomingSource = incomingLabel;
                 if (isRebase)
                 {
                     currentLabel = rebaseCurrent;
                     incomingLabel = rebaseIncoming;
-                    currentSource = rebaseCurrentSource;
-                    incomingSource = rebaseIncomingSource;
                 }
                 else if (isRevert)
                 {
                     incomingLabel = revertIncoming;
-                    incomingSource = incomingLabel;
-                    incomingIndexSource = revertIndexSource;
                 }
                 foreach (string path in paths)
                 {
@@ -272,8 +262,7 @@ namespace Bough.App.Presenters
                         }
                         if (file == null)
                         {
-                            GitConflictFile conflict = await _repositoryService.LoadConflictAsync(repository, path,
-                                currentSource, incomingSource, incomingIndexSource);
+                            GitConflictFile conflict = await _repositoryService.LoadConflictAsync(repository, path);
                             if (conflict.WorkingText.Contains('\0'))
                             {
                                 throw new GitException("ConflictBinaryFileCannotEdit", null, path);

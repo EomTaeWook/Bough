@@ -3,12 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Dignus.Collections;
+using Dignus.Log;
 using Bough.Core.Git.Models;
 
 namespace Bough.Core.Git
@@ -24,7 +24,7 @@ namespace Bough.Core.Git
         private static readonly string[] _userNameArguments = new string[] { "config", "--get", "user.name" };
         private static readonly string[] _userEmailArguments = new string[] { "config", "--get", "user.email" };
         private static readonly string[] _headArguments = new string[] { "rev-parse", "HEAD" };
-        private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "HEAD" };
+        private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "--quiet", "HEAD" };
         private static readonly string[] _mergeMessagePathArguments = new string[] { "rev-parse", "--git-path", "MERGE_MSG" };
         private static readonly string[] _hunkDiffOptions = new string[] { "--patch", "--no-textconv", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers", "--no-indent-heuristic", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--submodule=short" };
         private static readonly string[] _stageHunkArguments = new string[] { "-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--whitespace=nowarn", "-p1", "-" };
@@ -80,7 +80,13 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task<GitWorktreeStatus> GetStatusAsync(GitRepository repository, CancellationToken cancellationToken = default)
+        // Reading the entries looks at the disk for every changed file, so it stays off the caller's thread.
+        public Task<GitWorktreeStatus> GetStatusAsync(GitRepository repository, CancellationToken cancellationToken = default)
+        {
+            return Task.Run(() => ReadStatusAsync(repository, cancellationToken), cancellationToken);
+        }
+
+        private async Task<GitWorktreeStatus> ReadStatusAsync(GitRepository repository, CancellationToken cancellationToken)
         {
             string headCommitHash = await ReadCommitHeadAsync(repository, cancellationToken);
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, _statusArguments, false, cancellationToken);
@@ -1092,7 +1098,16 @@ namespace Bough.Core.Git
                         pathspecs.Append(LiteralPath(plan.Path)).Append('\0');
                     }
 
-                    await _runner.RunWithInputAsync(repository.RootPath, _restoreBatchArguments, pathspecs.ToString(), cancellationToken);
+                    try
+                    {
+                        await _runner.RunWithInputAsync(repository.RootPath, _restoreBatchArguments, pathspecs.ToString(), cancellationToken);
+                    }
+                    catch
+                    {
+                        // Git restores the other files even when it fails for one of them.
+                        completed.AddRange(await ReadRestoredPathsAsync(repository, regular));
+                        throw;
+                    }
                     completed.AddRange(regular.Select(plan => plan.Path));
                 }
 
@@ -1151,19 +1166,43 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task ApplyDiscardAsync(GitRepository repository, GitDiscardPlan plan, CancellationToken cancellationToken = default)
+        // Reads the state again after a failure. Files count as not restored when the state cannot be read.
+        private async Task<IReadOnlyList<string>> ReadRestoredPathsAsync(GitRepository repository, IReadOnlyList<GitDiscardPlan> plans)
         {
-            ArgumentNullException.ThrowIfNull(plan);
-            GitDiscardBatchResult result = await ApplyDiscardsAsync(repository, new GitDiscardPlan[] { plan }, cancellationToken);
-            if (result.HasError == true)
+            try
             {
-                ExceptionDispatchInfo.Capture(result.Error).Throw();
+                GitWorktreeStatus status = await GetStatusAsync(repository, CancellationToken.None);
+                HashSet<string> changedPaths = status.Files.Where(file => file.IsUnstaged == true).Select(file => file.Path).ToHashSet(StringComparer.Ordinal);
+                return plans.Select(plan => plan.Path).Where(path => changedPaths.Contains(path) == false).ToList();
+            }
+            catch (Exception exception)
+            {
+                LogHelper.Error($"The state after a failed discard could not be read. reason:{exception.GetType().Name}.");
+                return Array.Empty<string>();
             }
         }
 
         public async Task<GitStopTrackingPlan> PrepareStopTrackingAsync(GitRepository repository, IEnumerable<GitWorktreeFile> files, CancellationToken cancellationToken = default)
         {
-            IReadOnlyList<GitDiscardPlan> plans = await PrepareDiscardsAsync(repository, files, cancellationToken);
+            IReadOnlyList<GitDiscardPlan> plans;
+            try
+            {
+                plans = await PrepareDiscardsAsync(repository, files, cancellationToken);
+            }
+            catch (GitException exception) when (exception.ErrorCode == "WorkingOnlyFileDiscard")
+            {
+                // The files are read the same way as for a discard, but the message has to name what the user asked for.
+                throw new GitException("StopTrackingOnlyFile", exception, exception.Arguments[0]);
+            }
+            catch (GitException exception) when (exception.ErrorCode == "WorkingSymlinkDiscardUnsafe")
+            {
+                throw new GitException("StopTrackingSymlink", exception, exception.Arguments[0]);
+            }
+            catch (GitException exception) when (exception.ErrorCode == "WorkingSelectedFileChanged")
+            {
+                throw new GitException("StopTrackingFileChanged", exception, exception.Arguments[0]);
+            }
+
             foreach (GitDiscardPlan plan in plans)
             {
                 ValidateStopTrackingPlan(plan);
@@ -1189,12 +1228,12 @@ namespace Bough.Core.Git
             {
                 if (DiscardFileMatches(plans[index], current[index]) == false)
                 {
-                    throw new GitException("WorkingSelectedFileChanged", null, plans[index].Path);
+                    throw new GitException("StopTrackingFileChanged", null, plans[index].Path);
                 }
 
                 if (plans[index].IndexEntries != current[index].IndexEntries)
                 {
-                    throw new GitException("WorkingIndexChanged", null, plans[index].Path);
+                    throw new GitException("StopTrackingFileChanged", null, plans[index].Path);
                 }
             }
 
@@ -1286,7 +1325,13 @@ namespace Bough.Core.Git
             await StageFilesAsync(repository, current.Files, cancellationToken);
         }
 
-        private async Task<GitStagePlan> PrepareStagePlanAsync(GitRepository repository, IReadOnlyList<string> selectedPaths, CancellationToken cancellationToken)
+        // Every new file is looked up on the disk, so it stays off the caller's thread.
+        private Task<GitStagePlan> PrepareStagePlanAsync(GitRepository repository, IReadOnlyList<string> selectedPaths, CancellationToken cancellationToken)
+        {
+            return Task.Run(() => ReadStagePlanAsync(repository, selectedPaths, cancellationToken), cancellationToken);
+        }
+
+        private async Task<GitStagePlan> ReadStagePlanAsync(GitRepository repository, IReadOnlyList<string> selectedPaths, CancellationToken cancellationToken)
         {
             HashSet<string> remainingPaths = null;
             if (selectedPaths != null)
@@ -1601,7 +1646,7 @@ namespace Bough.Core.Git
 
         private async Task<List<string>> BuildUnstageArgumentsAsync(GitRepository repository, CancellationToken cancellationToken)
         {
-            GitCommandResult head = await _runner.RunAsync(repository.RootPath, _verifyHeadArguments, true, cancellationToken);
+            GitCommandResult head = await _runner.RunQueryAsync(repository.RootPath, _verifyHeadArguments, cancellationToken);
             if (head.ExitCode == 0)
             {
                 return ["restore", "--staged"];
@@ -1699,17 +1744,17 @@ namespace Bough.Core.Git
         {
             if (plan.IsUntracked == true)
             {
-                throw new GitException("WorkingSelectedFileChanged", null, plan.Path);
+                throw new GitException("StopTrackingFileChanged", null, plan.Path);
             }
 
             if (plan.File.IsConflict == true)
             {
-                throw new GitException("WorkingSelectedFileChanged", null, plan.Path);
+                throw new GitException("StopTrackingFileChanged", null, plan.Path);
             }
 
             if (string.IsNullOrEmpty(plan.File.OriginalPath) == false)
             {
-                throw new GitException("WorkingSelectedFileChanged", null, plan.Path);
+                throw new GitException("StopTrackingFileChanged", null, plan.Path);
             }
         }
 

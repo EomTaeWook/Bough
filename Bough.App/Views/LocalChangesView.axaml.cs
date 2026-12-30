@@ -41,6 +41,7 @@ namespace Bough.App.Views
         private double _expandedCommitHeight = _minimumCommitHeight;
         private bool _commitExpanded = true;
         private StashSaveWindow _stashWindow;
+        private bool _isStashWindowOpening;
         private LocalChangesViewModel _confirmationSource;
         private LocalChangesViewModel _fileSectionsSource;
         private LocalChangesViewModel _previewSource;
@@ -74,6 +75,10 @@ namespace Bough.App.Views
             StagedList.AddHandler(InputElement.ContextRequestedEvent, StagedContextRequested, RoutingStrategies.Tunnel, true);
             UnstagedList.AddHandler(InputElement.PointerPressedEvent, UnstagedPointerPressed, RoutingStrategies.Tunnel, true);
             UnstagedList.AddHandler(InputElement.ContextRequestedEvent, UnstagedContextRequested, RoutingStrategies.Tunnel, true);
+            StagedList.ContextMenu.Opened += delegate { _previewSource?.HoldPreviewForMenu(); };
+            StagedList.ContextMenu.Closed += delegate { _previewSource?.ReleasePreviewMenuHold(); };
+            UnstagedList.ContextMenu.Opened += delegate { _previewSource?.HoldPreviewForMenu(); };
+            UnstagedList.ContextMenu.Closed += delegate { _previewSource?.ReleasePreviewMenuHold(); };
             SizeChanged += LocalChangesSizeChanged;
             DataContextChanged += delegate { BindConfirmations(); BindFileSections(); BindContextMenuLabels(); BindPreview(); };
             Bough.App.Localization.LanguageChangeBinding.Bind(this, () => (DataContext as LocalChangesViewModel)?.Strings, RefreshLocalizedMenuLabels);
@@ -99,6 +104,7 @@ namespace Bough.App.Views
         private void UnbindPreview()
         {
             _previewSource?.SuspendPreview();
+            _previewSource?.ReleasePreviewMenuHold();
             _previewSource = null;
         }
 
@@ -862,9 +868,22 @@ namespace Bough.App.Views
                 return;
             }
 
-            if (await viewModel.PrepareStashSaveAsync() == false)
+            if (_isStashWindowOpening == true)
             {
                 return;
+            }
+
+            _isStashWindowOpening = true;
+            try
+            {
+                if (await viewModel.PrepareStashSaveAsync() == false)
+                {
+                    return;
+                }
+            }
+            finally
+            {
+                _isStashWindowOpening = false;
             }
 
             StashSaveWindow window = new(viewModel.Stashes);

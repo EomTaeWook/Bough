@@ -15,6 +15,7 @@ namespace Bough.App.Appearance
         private readonly string _settingsPath;
         private readonly SemaphoreSlim _saveGate;
         private int _changeVersion;
+        private bool _saveNeeded;
 
         public AppearanceThemeService(Application application)
         {
@@ -48,12 +49,20 @@ namespace Bough.App.Appearance
 
             if (SelectedMode == mode)
             {
-                return;
+                if (_saveNeeded == false)
+                {
+                    return;
+                }
+            }
+            else
+            {
+                SelectedMode = mode;
+                ApplyTheme(mode);
+                ThemeChanged?.Invoke(mode);
             }
 
-            SelectedMode = mode;
-            ApplyTheme(mode);
-            ThemeChanged?.Invoke(mode);
+            // Stays set after a failed save, so that choosing the same theme again saves it.
+            _saveNeeded = true;
             int version = ++_changeVersion;
             await _saveGate.WaitAsync();
             try
@@ -67,6 +76,10 @@ namespace Bough.App.Appearance
                 Directory.CreateDirectory(directory);
                 string value = JsonSerializer.Serialize(mode.ToString());
                 await File.WriteAllTextAsync(_settingsPath, value);
+                if (version == _changeVersion)
+                {
+                    _saveNeeded = false;
+                }
             }
             finally
             {

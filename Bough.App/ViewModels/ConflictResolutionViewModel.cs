@@ -59,8 +59,8 @@ namespace Bough.App.ViewModels
         private int _requestVersion;
         private int _loadVersion;
         private string _currentFilePath;
-        private string _oursSource;
-        private string _theirsSource;
+        private LocalizedText _oursSource;
+        private LocalizedText _theirsSource;
         private string _oursText;
         private string _theirsText;
         private string _baseText;
@@ -100,8 +100,8 @@ namespace Bough.App.ViewModels
             _choices = [];
             ConflictFiles = [];
             SetLocalizedCurrentFilePath(new LocalizedText("SelectConflictFile"));
-            _oursSource = _stringHelper.GetString("CurrentChange");
-            _theirsSource = _stringHelper.GetString("IncomingChange");
+            _oursSource = new LocalizedText("CurrentChange");
+            _theirsSource = new LocalizedText("IncomingChange");
             _oursText = string.Empty;
             _theirsText = string.Empty;
             _baseText = string.Empty;
@@ -384,34 +384,9 @@ namespace Bough.App.ViewModels
             private set { _currentFilePathLocalization = null; SetProperty(ref _currentFilePath, value); }
         }
 
-        public string OursSource
-        {
-            get
-            {
-                if (_oursSourceLocalization != null)
-                {
-                    return _oursSourceLocalization.GetText(_stringHelper);
-                }
-                return _oursSource;
-            }
-            private set { _oursSourceLocalization = null; SetProperty(ref _oursSource, value); }
-        }
+        public string OursSource { get { return _oursSource.GetText(_stringHelper); } }
 
-        public string TheirsSource
-        {
-            get
-            {
-                if (_theirsSourceLocalization != null)
-                {
-                    return _theirsSourceLocalization.GetText(_stringHelper);
-                }
-                return _theirsSource;
-            }
-            private set { _theirsSourceLocalization = null; SetProperty(ref _theirsSource, value); }
-        }
-
-        private LocalizedText _oursSourceLocalization = new("CurrentChange");
-        private LocalizedText _theirsSourceLocalization = new("IncomingChange");
+        public string TheirsSource { get { return _theirsSource.GetText(_stringHelper); } }
 
         public string OursText
         {
@@ -694,11 +669,11 @@ namespace Bough.App.ViewModels
             _isRevertConflict = _isRevertInProgress;
             if (_isRevertConflict)
             {
-                _theirsSourceLocalization = new LocalizedText("RevertIncomingIndexSource");
+                _theirsSource = new LocalizedText("RevertIncomingIndexSource");
             }
             else if (wasRevert)
             {
-                _theirsSourceLocalization = new LocalizedText("ConflictIncomingIndexStage3");
+                _theirsSource = new LocalizedText("ConflictIncomingIndexStage3");
             }
             NotifyChangeLabels();
             RefreshLocalization();
@@ -785,6 +760,30 @@ namespace Bough.App.ViewModels
             {
                 await conflictLoadTask;
             }
+            catch (GitException exception) when (IsFileWithoutText(exception) == true)
+            {
+                if (request != _requestVersion)
+                {
+                    return false;
+                }
+                if (ReferenceEquals(_repository, repository) == false)
+                {
+                    return false;
+                }
+                if (loadVersion != _loadVersion)
+                {
+                    return true;
+                }
+                // The list is still valid. Only this file has no text to show, so the other files can be opened.
+                ConflictStageResult stageFailure = GetStageFailure();
+                ClearDocument();
+                if (stageFailure != null)
+                {
+                    SetStageResult(stageFailure);
+                }
+                SetLocalizedStatusMessage(new LocalizedText(exception));
+                return true;
+            }
             catch (Exception exception)
             {
                 if (request != _requestVersion)
@@ -811,6 +810,15 @@ namespace Bough.App.ViewModels
                 return false;
             }
             return ReferenceEquals(_repository, repository);
+        }
+
+        private static bool IsFileWithoutText(GitException exception)
+        {
+            if (exception.ErrorCode == "ConflictBinaryFileCannotEdit")
+            {
+                return true;
+            }
+            return exception.ErrorCode == "RepositoryConflictInvalidUtf8";
         }
 
         private ConflictStageResult GetStageFailure()
@@ -867,8 +875,47 @@ namespace Bough.App.ViewModels
             return _loadPresenter.LoadAsync(file);
         }
 
+        private static LocalizedText DescribeSource(object label, string revision)
+        {
+            if (string.IsNullOrEmpty(revision) == true)
+            {
+                return LocalizedText.Lines(label);
+            }
+            return new LocalizedText("ConflictSourceWithRevision", label, revision);
+        }
+
+        private LocalizedText GetOursSource(GitConflictFile conflict)
+        {
+            if (_isRebaseConflict == true)
+            {
+                return DescribeSource(new LocalizedText("RebaseTargetSource"), conflict.OursRevision);
+            }
+            if (_repository.CurrentBranch == "Detached HEAD")
+            {
+                return DescribeSource(new LocalizedText("ReferenceDetachedHead"), conflict.OursRevision);
+            }
+            return DescribeSource(_repository.CurrentBranch, conflict.OursRevision);
+        }
+
+        private LocalizedText GetTheirsSource(GitConflictFile conflict)
+        {
+            if (_isRevertConflict == true)
+            {
+                return new LocalizedText("RevertIncomingIndexSource");
+            }
+            if (conflict.TheirsRevision == null)
+            {
+                return new LocalizedText("ConflictIncomingIndexStage3");
+            }
+            if (_isRebaseConflict == true)
+            {
+                return DescribeSource(new LocalizedText("RebaseReplaySource"), conflict.TheirsRevision);
+            }
+            return DescribeSource(new LocalizedText("IncomingChange"), conflict.TheirsRevision);
+        }
+
         internal void ApplyConflictDocument(GitConflictFile conflict, ConflictDocument document, string initialResult,
-            bool isRebaseConflict, string currentSourceLabel, string incomingSourceLabel, string incomingIndexSource)
+            bool isRebaseConflict)
         {
             _document = document;
             _currentConflict = conflict;
@@ -886,32 +933,8 @@ namespace Bough.App.ViewModels
             _choices.Clear();
             _currentHunkIndex = 0;
             CurrentFilePath = conflict.RelativePath;
-            OursSource = conflict.OursSource;
-            TheirsSource = conflict.TheirsSource;
-            if (isRebaseConflict)
-            {
-                if (conflict.OursSource == currentSourceLabel)
-                {
-                    _oursSourceLocalization = new LocalizedText("RebaseTargetSource");
-                }
-            }
-            if (conflict.TheirsSource == incomingSourceLabel)
-            {
-                string sourceKey = "IncomingChange";
-                if (isRebaseConflict)
-                {
-                    sourceKey = "RebaseReplaySource";
-                }
-                _theirsSourceLocalization = new LocalizedText(sourceKey);
-            }
-            if (conflict.TheirsSource == incomingIndexSource)
-            {
-                _theirsSourceLocalization = new LocalizedText("ConflictIncomingIndexStage3");
-            }
-            if (_isRevertConflict)
-            {
-                _theirsSourceLocalization = new LocalizedText("RevertIncomingIndexSource");
-            }
+            _oursSource = GetOursSource(conflict);
+            _theirsSource = GetTheirsSource(conflict);
             OnPropertyChanged(nameof(OursSource));
             OnPropertyChanged(nameof(TheirsSource));
             BaseText = conflict.BaseText;
@@ -1385,8 +1408,10 @@ namespace Bough.App.ViewModels
             _choices.Clear();
             HasDocument = false;
             SetLocalizedCurrentFilePath(new LocalizedText("SelectConflictFile"));
-            OursSource = _stringHelper.GetString("CurrentChange");
-            TheirsSource = _stringHelper.GetString("IncomingChange");
+            _oursSource = new LocalizedText("CurrentChange");
+            _theirsSource = new LocalizedText("IncomingChange");
+            OnPropertyChanged(nameof(OursSource));
+            OnPropertyChanged(nameof(TheirsSource));
             OursText = string.Empty;
             TheirsText = string.Empty;
             BaseText = string.Empty;
@@ -1510,10 +1535,9 @@ namespace Bough.App.ViewModels
                     CurrentChoiceText = GetChoiceName(choice);
                 }
             }
-            if (HasDocument == false)
+            foreach (ConflictFileItem file in ConflictFiles)
             {
-                _oursSourceLocalization = new LocalizedText("CurrentChange");
-                _theirsSourceLocalization = new LocalizedText("IncomingChange");
+                file.RefreshLocalization();
             }
             base.RefreshLocalization();
         }

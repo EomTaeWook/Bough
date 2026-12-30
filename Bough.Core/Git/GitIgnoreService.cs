@@ -38,7 +38,8 @@ namespace Bough.Core.Git
 
             string targetPath = await GetTargetPathAsync(repository, location, cancellationToken);
             GitWorktreeStatus status = await _workingTreeService.GetStatusAsync(repository, cancellationToken);
-            Dictionary<string, GitWorktreeFile> currentFiles = status.Files.ToDictionary(file => file.Path, StringComparer.Ordinal);
+            // A file that is removed only from the index is listed twice, as deleted and as untracked.
+            ILookup<string, GitWorktreeFile> currentFiles = status.Files.ToLookup(file => file.Path, StringComparer.Ordinal);
             List<GitIgnoreEntry> entries = [];
             HashSet<string> paths = new(StringComparer.Ordinal);
             foreach (GitWorktreeFile file in files)
@@ -59,12 +60,12 @@ namespace Bough.Core.Git
                     throw new GitException("IgnoreTrackedFile", null, file.Path);
                 }
 
-                if (currentFiles.TryGetValue(file.Path, out GitWorktreeFile current) == false)
+                if (currentFiles.Contains(file.Path) == false)
                 {
                     throw new GitException("IgnoreSelectedFileChanged", null, file.Path);
                 }
 
-                if (current.IsUntracked == false)
+                if (currentFiles[file.Path].Any(current => current.IsUntracked) == false)
                 {
                     throw new GitException("IgnoreFileNowTracked", null, file.Path);
                 }
@@ -184,6 +185,11 @@ namespace Bough.Core.Git
                 {
                     if (allowExistingRules == false)
                     {
+                        // The user typed this rule, so there is no file whose state could be wrong.
+                        if (pattern != null)
+                        {
+                            throw new GitException("IgnoreRuleAlreadyExists", null, pattern);
+                        }
                         throw new GitException("IgnoreExistingRuleUntracked", null, entry.Path);
                     }
 

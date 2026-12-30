@@ -7576,5 +7576,143 @@
     "Name": "StashOldNameRemains",
     "Kor": "{0}의 파일은 적용했지만 바꾸기 전의 파일 이름이 Git에 함께 남았습니다. 커밋하기 전에 터미널에서 git rm --cached 명령으로 지우세요. 남은 이름: {1}",
     "Eng": "The files of {0} were applied, but Git still has their names from before the rename. Before you commit, remove them in a terminal with git rm --cached. Names left: {1}"
+  },
+  {
+    "Id": 3364,
+    "Name": "RepositoryListUnreadable",
+    "Kor": "저장소 목록 파일을 읽지 못해 빈 목록으로 시작했습니다. 목록을 다시 저장할 때 원래 파일을 같은 폴더에 'repositories.unread-날짜' 이름으로 남깁니다. 파일: {0}",
+    "Eng": "The repository list file could not be read, so Bough started with an empty list. When the list is saved again, the original file is kept in the same folder as 'repositories.unread-date'. File: {0}"
+  },
+  {
+    "Id": 3365,
+    "Name": "GitSettingsFileUnreadable",
+    "Kor": "Git 설정 파일을 읽지 못해 기본값으로 시작했습니다. 설정을 다시 저장할 때 원래 파일을 같은 폴더에 'git-settings.unread-날짜' 이름으로 남깁니다. 파일: {0}",
+    "Eng": "The Git settings file could not be read, so Bough started with the default values. When a setting is saved again, the original file is kept in the same folder as 'git-settings.unread-date'. File: {0}"
+  },
+  {
+    "Id": 3366,
+    "Name": "AppUpdateRollbackBackup",
+    "Kor": "업데이트에 실패했고 기존 앱도 되돌리지 못했습니다. 아래 백업의 이름을 원래 이름으로 바꾸면 기존 앱을 다시 쓸 수 있습니다.\n\n백업: {0}\n원래 이름: {1}",
+    "Eng": "The update failed and the previous application could not be put back. Rename the backup below to the original name to use the previous application again.\n\nBackup: {0}\nOriginal name: {1}"
+  },
+  {
+    "Id": 3367,
+    "Name": "AppUpdateReopenFailed",
+    "Kor": "업데이트하지 못했고 앱을 다시 열지도 못했습니다. 앱을 직접 열어 주세요. 열리지 않으면 릴리스 페이지에서 다시 받으세요.\n\n앱 위치: {0}",
+    "Eng": "The update failed and the application could not be opened again. Open it yourself. If it does not open, download it again from the release page.\n\nApplication: {0}"
+  },
+  {
+    "Id": 3368,
+    "Name": "RebaseContinueRefreshFailed",
+    "Kor": "리베이스 계속은 실행했지만 결과를 다시 읽지 못했습니다. 새로 고침으로 현재 상태를 확인하세요.\n{0}",
+    "Eng": "The rebase was continued, but its result could not be read again. Use Refresh to check the current state.\n{0}"
+  },
+  {
+    "Id": 3369,
+    "Name": "EarlierActionFailed",
+    "Kor": "{0} 저장소에서 앞서 실행한 작업이 실패했습니다.\n{1}",
+    "Eng": "An earlier action in the repository {0} failed.\n{1}"
+  },
+  {
+    "Id": 3370,
+    "Name": "HistoryResetRunning",
+    "Kor": "{0} 브랜치를 {1}로 초기화 중...",
+    "Eng": "Resetting branch {0} to {1}..."
+  },
+  {
+    "Id": 3371,
+    "Name": "HistoryCheckoutRunning",
+    "Kor": "{0} 커밋 체크아웃 중...",
+    "Eng": "Checking out {0}..."
+  },
+  {
+    "Id": 3372,
+    "Name": "BranchCreateRunning",
+    "Kor": "{0} 브랜치 생성 중...",
+    "Eng": "Creating branch {0}..."
+  },
+  {
+    "Id": 3373,
+    "Name": "TagCreateRunning",
+    "Kor": "{0} 태그 생성 중...",
+    "Eng": "Creating tag {0}..."
+  },
+  {
+    "Id": 3374,
+    "Name": "CommitRevertFailedReason",
+    "Kor": "Git 되돌리기 명령이 완료되지 않았습니다(종료 코드 {0}). 진행 상태를 확인하세요.\n{1}",
+    "Eng": "The Git revert command did not complete (exit code {0}). Check the operation state.\n{1}"
+  },
+  {
+    "Id": 3375,
+    "Name": "GitOutputLimitExceeded",
+    "Kor": "Git 출력이 {0}MB를 넘어 읽기를 멈췄습니다.",
+    "Eng": "The Git output is larger than {0} MB, so reading stopped."
+  },
+  {
+    "Id": 3376,
+    "Name": "StopTrackingOnlyFile",
+    "Kor": "파일만 추적을 중지할 수 있습니다. 폴더나 서브모듈은 선택할 수 없습니다: {0}",
+    "Eng": "Only files can stop being tracked. Folders and submodules cannot be selected: {0}"
+  },
+  {
+    "Id": 3377,
+    "Name": "StopTrackingSymlink",
+    "Kor": "심볼릭 링크는 추적을 중지할 수 없습니다: {0}",
+    "Eng": "A symbolic link cannot stop being tracked: {0}"
+  },
+  {
+    "Id": 3378,
+    "Name": "StopTrackingFileChanged",
+    "Kor": "{0} 파일이 추적을 중지하기 전에 바뀌었습니다. 새로 고친 뒤 다시 시도하세요.",
+    "Eng": "The file {0} changed before its tracking was stopped. Refresh and try again."
+  },
+  {
+    "Id": 3379,
+    "Name": "GitHubRemoteUrlChanged",
+    "Kor": "{0} 원격의 주소가 화면에 표시된 뒤 바뀌었습니다. 새로 고친 뒤 계정을 다시 선택하세요.",
+    "Eng": "The address of remote {0} changed after it was shown. Refresh and select the account again."
+  },
+  {
+    "Id": 3380,
+    "Name": "GitAuthorSaving",
+    "Kor": "작성자 정보 저장 중...",
+    "Eng": "Saving the author..."
+  },
+  {
+    "Id": 3381,
+    "Name": "GitAuthorEmailSaveFailed",
+    "Kor": "작성자 이름은 저장했지만 이메일은 저장하지 못했습니다.",
+    "Eng": "The author name was saved, but the email was not."
+  },
+  {
+    "Id": 3382,
+    "Name": "GitHubAccountSelecting",
+    "Kor": "{0} 원격에 {1} 계정을 적용 중...",
+    "Eng": "Applying {1} to remote {0}..."
+  },
+  {
+    "Id": 3383,
+    "Name": "RemoteReferenceChangesUnknown",
+    "Kor": "확인하지 못함",
+    "Eng": "could not be checked"
+  },
+  {
+    "Id": 3384,
+    "Name": "MainActionTargetChanged",
+    "Kor": "'{0}' 작업을 실행하지 않았습니다. 확인하는 동안 대상이 바뀌었거나 다른 작업이 시작되었습니다. 현재 상태를 확인하고 다시 시도하세요.",
+    "Eng": "'{0}' was not started. Its target changed or other work started while you were confirming it. Check the current state and try again."
+  },
+  {
+    "Id": 3385,
+    "Name": "RepositoryRemoveBusy",
+    "Kor": "저장소를 읽는 중이라 {0} 저장소를 목록에서 제거하지 않았습니다. 읽기가 끝난 뒤 다시 시도하세요.",
+    "Eng": "The repository {0} was not removed from the list because a repository is being read. Try again when the read has finished."
+  },
+  {
+    "Id": 3386,
+    "Name": "ConflictSourceWithRevision",
+    "Kor": "{0} · {1}",
+    "Eng": "{0} · {1}"
   }
 ]

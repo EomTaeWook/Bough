@@ -268,12 +268,17 @@ namespace Bough.App.ViewModels
                 {
                     return _strings.GetString("RemoteTagPushCandidatesChecking");
                 }
-                if (_state.Behind > 0)
-                {
-                    return _strings.Format("RemotePushNoNewCommitsBehind", _state.Behind);
-                }
-                return _strings.GetString("RemotePushNoNewCommits");
+                return GetNoNewCommitsText().GetText(_strings);
             }
+        }
+
+        internal LocalizedText GetNoNewCommitsText()
+        {
+            if (_state.Behind > 0)
+            {
+                return new LocalizedText("RemotePushNoNewCommitsBehind", _state.Behind);
+            }
+            return new LocalizedText("RemotePushNoNewCommits");
         }
         public bool CanCancel { get { return _executionPresenter.CanCancel; } }
         public bool ShowPullStrategies { get { return _showPullStrategies || (_state != null && _state.Ahead > 0 && _state.Behind > 0); } }
