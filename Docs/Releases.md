@@ -10,9 +10,9 @@
 - [Bough-v1.0.31-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.31/Bough-v1.0.31-osx-arm64.app.zip) · 44826654바이트 · GitHub digest `sha256:b24b47d946831d3bf3c8bb3f8eba39d0acdbdda2fbcbc52b7a7774c0d64c525f`
 - [Bough-v1.0.31-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.31/Bough-v1.0.31-osx-x64.app.zip) · 46846442바이트 · GitHub digest `sha256:533756034235fad3d0d0202187163b0fdd78896be4979a8c559e038e61ccc9e5`
 
-Push·태그 Push·원격 브랜치와 태그 삭제가 누르거나 확인한 때의 대상으로만 간다. 기다리는 동안 원격 주소나 upstream이 바뀌면 실행하지 않고 이유를 알린다. 커밋 후 자동 Push는 커밋 버튼을 누른 때의 upstream으로만 보내고, 바뀌었으면 커밋만 한다. `push.followTags`를 켰어도 브랜치 Push에 현재 저장소의 태그를 함께 보내지 않으며, `push.recurseSubmodules`가 `only`여도 현재 저장소를 보낸다. 태그 전송에 실패하면 태그를 직접 다시 고른다. 여러 서버 중 일부에서만 브랜치가 삭제되면 서버별로 알린다. 읽지 못한 설정 파일은 사본을 만든 뒤에만 덮어쓰고, 업데이트에 실패한 뒤 앱을 다시 열지 못하면 앱 위치를 알림창으로 알린다.
+Push·태그 Push·원격 브랜치와 태그 삭제를 기다리는 동안 원격 주소나 upstream이 바뀌면 실행하지 않고 이유를 알린다. 커밋 후 자동 Push는 커밋하는 사이 대상이 바뀌었으면 커밋만 한다. 일반 Push와 자동 Push는 보내기 직전에 주소를 다시 확인하며, 그 뒤 전송을 시작하기까지의 짧은 사이에 바뀐 주소는 알아차리지 못한다. `push.followTags`를 켰어도 브랜치 Push에 현재 저장소의 태그를 함께 보내지 않으며, `push.recurseSubmodules`가 `only`여도 현재 저장소를 보낸다. 태그 전송에 실패하면 태그를 직접 다시 고른다. 여러 서버 중 일부에서만 브랜치가 삭제되면 서버별로 알린다. 읽지 못한 설정 파일은 사본을 만든 뒤에만 덮어쓰고, 업데이트에 실패한 뒤 앱을 다시 열지 못하면 앱 위치를 알림창으로 알린다.
 
-서브모듈도 함께 보내도록 설정한 경우의 [알려진 제한](../Design/RemoteAndStash.md#push)이 두 가지 있다. 보낼 서브모듈 커밋이 있으면 자동 Push가 실패하고, `push.followTags`도 켰으면 서브모듈 저장소의 태그가 함께 올라간다.
+서브모듈도 함께 보내도록 설정한 경우의 [알려진 제한](../Design/RemoteAndStash.md#push)이 두 가지 있다. 보낼 서브모듈 커밋이 있으면 자동 Push가 실패하므로 서브모듈 저장소에서 먼저 Push해야 하고, `push.followTags`도 켰으면 서브모듈 저장소의 태그가 함께 올라간다. 게시한 뒤 릴리스 설명에서 Push 대상 보장, 자동 Push 실패 때의 안내, LFS 파일 전송에 관한 문구를 바로잡았다. 배포 파일은 바꾸지 않았다.
 
 세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로 실행해, 창 없는 확인과 실제 창에서 고친 내용과 기존 동작을 확인했다. 로그인이 필요한 실제 원격, 업데이트 실패 때의 실제 알림창, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
 
