@@ -1,5 +1,19 @@
 # 릴리스
 
+## v1.0.30 정식 릴리스 게시 완료
+
+- 게시일 2026-12-30 (KST)
+- 태그 및 배포 소스 `d230d539d1d22cff4c3ce59a9d353bceb55a3e4a`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.30)
+- [Bough-v1.0.30-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.30/Bough-v1.0.30-win-x64.exe) · 104528949바이트 · GitHub digest `sha256:e5ab6731525e88f8362f06b629f22c18d4d56e22438d57df8c2d550f6c1c02fc`
+- [Bough-v1.0.30-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.30/Bough-v1.0.30-osx-arm64.app.zip) · 44814158바이트 · GitHub digest `sha256:65d94cd0414f626567ac87c69006ff03deac29f68c2943199ada02b00733c455`
+- [Bough-v1.0.30-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.30/Bough-v1.0.30-osx-x64.app.zip) · 46833335바이트 · GitHub digest `sha256:8b88ba82f47b92ee72bac5e227683b4dda57cd433470a5c0a76d86229300075d`
+
+Git을 도중에 끝낼 때 딸린 프로그램까지 한꺼번에 종료해 `git`·`sh` 오류 창(0xc0000142)이 뜨지 않는다. Windows가 이 방식을 허용하지 않으면 이전 방식으로 종료하므로 오류 창이 뜰 수 있다. 종료 대상은 프로세스 번호뿐 아니라 부모와 시작 시각까지 확인해 고른다. 전체 코드 검수에서 찾은 문제도 함께 고쳤다. 읽지 못한 설정 파일을 보존하고, Reset 확인이 diff 프로그램 설정과 관계없이 내용 변경을 알아차린다. 첫 충돌 파일이 텍스트가 아니어도 다른 파일을 해결할 수 있고, `+` 메뉴의 브랜치·태그는 메뉴를 열 때 본 커밋에 만든다. 뒤이은 작업이나 저장소 전환에 가려지던 실패와 실행하지 않은 이유를 화면에 남긴다.
+
+세 플랫폼의 배포 파일을 제작했다. 격리된 프로필과 데모 저장소로 이 버전 소스의 Windows 개발 빌드에서 고친 내용과 기존 동작을 확인했다. 업데이트 실패 처리는 시험용 프로그램으로만 확인했다. 커밋의 파일을 다른 이름으로 저장하는 동작, 실제 원격 로그인 도중의 취소, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.29 정식 릴리스 게시 완료
 
 - 게시일 2026-12-29 (KST)
