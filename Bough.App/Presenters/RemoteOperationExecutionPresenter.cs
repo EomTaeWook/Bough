@@ -389,9 +389,10 @@ namespace Bough.App.Presenters
             return Task.Run(() => _service.GetPushAddressesAsync(repository, remote));
         }
 
-        public Task<string> GetUpstreamPushAddressesAsync(GitRepository repository)
+        public Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository)
         {
-            return Task.Run(() => _service.GetUpstreamPushAddressesAsync(repository));
+            GitRemoteState shownState = _model.RemoteState;
+            return Task.Run(() => _service.GetUpstreamPushTargetAsync(repository, shownState));
         }
 
         public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)

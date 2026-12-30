@@ -131,9 +131,9 @@ namespace Bough.App.ViewModels
 
         public event Action<string> ResolveRequested;
 
-        // The second value is the read that ReadPushAddressesAsync started when the user asked for the commit.
-        internal event Action<string, Task<string>> Committed;
-        internal Func<GitRepository, Task<string>> ReadPushAddressesAsync { get; set; }
+        // The second value is the read that ReadPushTargetAsync started when the user asked for the commit.
+        internal event Action<string, Task<GitPushTarget>> Committed;
+        internal Func<GitRepository, Task<GitPushTarget>> ReadPushTargetAsync { get; set; }
 
         public event Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> ConfirmLargeFilesRequested;
         internal Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> LargeFileConfirmation { get { return ConfirmLargeFilesRequested; } }
@@ -1671,13 +1671,13 @@ namespace Bough.App.ViewModels
             {
                 expectedStatus = new GitWorktreeStatus(expectedStatus.Files, expectedStatus.MergeCommitMessage, _amendHeadCommitHash, expectedStatus.IndexEntries);
             }
-            // Read now, because the commit can wait for earlier work and the remote can point at another server by then.
-            Task<string> pushAddresses = Task.FromResult<string>(null);
-            if (ReadPushAddressesAsync != null)
+            // Read now, because the commit can wait for earlier work and the upstream or its address can change by then.
+            Task<GitPushTarget> pushTarget = Task.FromResult<GitPushTarget>(null);
+            if (ReadPushTargetAsync != null)
             {
-                pushAddresses = ReadPushAddressesAsync(repository);
+                pushTarget = ReadPushTargetAsync(repository);
             }
-            return _mutationPresenter.CommitAsync(this, repository, message, amend, expectedStatus, pushAddresses, new LocalizedText("CommitButton"));
+            return _mutationPresenter.CommitAsync(this, repository, message, amend, expectedStatus, pushTarget, new LocalizedText("CommitButton"));
         }
 
         internal void ClearCommittedDraft(GitRepository repository, string message, bool amend)
@@ -1700,7 +1700,7 @@ namespace Bough.App.ViewModels
             _automaticMergeCommitMessage = string.Empty;
         }
 
-        internal void ApplyCommitResult(GitRepository repository, string hash, Task<string> pushAddresses, Exception readError)
+        internal void ApplyCommitResult(GitRepository repository, string hash, Task<GitPushTarget> pushTarget, Exception readError)
         {
             if (IsCurrentRepository(repository) == false)
             {
@@ -1726,7 +1726,7 @@ namespace Bough.App.ViewModels
                     SetLocalizedErrorText(new LocalizedText("LocalCommitSucceededRefreshFailed", _errorTextLocalization));
                 }
             }
-            Committed?.Invoke(hash, pushAddresses);
+            Committed?.Invoke(hash, pushTarget);
         }
 
         internal bool BeginMutation(GitRepository repository)

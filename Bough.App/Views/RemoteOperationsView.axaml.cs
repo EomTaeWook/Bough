@@ -731,7 +731,7 @@ namespace Bough.App.Views
             }
         }
 
-        internal async Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion, string commitHash, string expectedPushAddresses)
+        internal async Task<bool> PushAfterCommitAsync(GitRepository repository, int repositoryRequestVersion, string commitHash, GitPushTarget pushTarget)
         {
             if (DataContext is not RemoteOperationsViewModel viewModel)
             {
@@ -750,9 +750,9 @@ namespace Bough.App.Views
                 return false;
             }
 
-            RemoteOperationTarget target = new(viewModel.UpstreamRemote, viewModel.UpstreamBranch);
+            RemoteOperationTarget target = new(pushTarget.RemoteName, pushTarget.BranchName);
             await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
-                (session, token) => PrepareAndPushAsync(session, target, false, Task.FromResult(expectedPushAddresses), commitHash, token), true, false, closeOnNoNewCommits: true);
+                (session, token) => PrepareAndPushAsync(session, target, false, Task.FromResult(pushTarget.PushAddresses), commitHash, token), true, false, closeOnNoNewCommits: true);
             return true;
         }
 

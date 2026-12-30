@@ -18,6 +18,7 @@ namespace Bough.Core.Git
         private readonly GitOwnFileService _ownFileService;
         private readonly GitOperationQueue _operationQueue;
         private static readonly string[] _operationMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START", "index.lock", "HEAD.lock"];
+        private static readonly string[] _pushSubmoduleSettingArguments = new string[] { "config", "--get", "push.recurseSubmodules" };
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
         private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "HEAD" };
@@ -1199,15 +1200,21 @@ namespace Bough.Core.Git
             return result.Output;
         }
 
-        // Returns null when the current branch has no upstream.
-        public async Task<string> GetUpstreamPushAddressesAsync(GitRepository repository, CancellationToken cancellationToken = default)
+        // shownState is the state on the screen, or null. Returns null when the current branch has no upstream.
+        public async Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository, GitRemoteState shownState, CancellationToken cancellationToken = default)
         {
-            GitRemoteState state = await GetStateAsync(repository, cancellationToken);
+            // Earlier work that still runs, such as a rebase, can detach the branch, but the shown state is from before it.
+            GitRemoteState state = shownState;
+            if (state == null || state.HasUpstream == false)
+            {
+                state = await GetStateAsync(repository, cancellationToken);
+            }
             if (state.HasUpstream == false)
             {
                 return null;
             }
-            return await GetPushAddressesAsync(repository, state.UpstreamRemote, cancellationToken);
+            string pushAddresses = await GetPushAddressesAsync(repository, state.UpstreamRemote, cancellationToken);
+            return new GitPushTarget(state.UpstreamRemote, state.UpstreamBranch, pushAddresses);
         }
 
         // expectedPushAddresses is what GetPushAddressesAsync returned when the user asked for this push.
@@ -1250,11 +1257,20 @@ namespace Bough.Core.Git
             }
 
             string refspec = $"{source}:refs/heads/{branch}";
-            string[] arguments = new string[] { "push", remote, refspec };
+            // Tags have their own push, so a followTags setting must not add them to this one.
+            List<string> arguments = ["push", "--no-follow-tags"];
+            GitCommandResult submoduleSetting = await _runner.RunQueryAsync(repository.RootPath, _pushSubmoduleSettingArguments, cancellationToken);
+            if (submoduleSetting.Output.Trim() == "only")
+            {
+                // With this setting Git sends only the submodules and still reports success. The other values keep their meaning.
+                arguments.Add("--recurse-submodules=on-demand");
+            }
             if (firstPush == true)
             {
-                arguments = new string[] { "push", "--set-upstream", remote, refspec };
+                arguments.Add("--set-upstream");
             }
+            arguments.Add(remote);
+            arguments.Add(refspec);
             // Earlier work can run before this push. This is the last step before it, so that the commits do not go to another server.
             string pushAddresses = await GetPushAddressesAsync(repository, remote, cancellationToken);
             if (pushAddresses != expectedPushAddresses)

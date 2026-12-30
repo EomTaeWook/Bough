@@ -540,9 +540,9 @@ namespace Bough.App.ViewModels
             return _executionPresenter.GetPushAddressesAsync(repository, remote);
         }
 
-        internal Task<string> GetUpstreamPushAddressesAsync(GitRepository repository)
+        internal Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository)
         {
-            return _executionPresenter.GetUpstreamPushAddressesAsync(repository);
+            return _executionPresenter.GetUpstreamPushTargetAsync(repository);
         }
 
         public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)

@@ -129,7 +129,7 @@ namespace Bough.App.ViewModels
             References.StashSelected += OnStashSelected;
             RemoteOperations.OperationCompleted += OnRemoteOperationCompleted;
             LocalChanges.Committed += OnLocalCommitted;
-            LocalChanges.ReadPushAddressesAsync = ReadPushAddressesForCommitAsync;
+            LocalChanges.ReadPushTargetAsync = ReadPushTargetForCommitAsync;
             LocalChanges.ResolveRequested += OnLocalResolveRequested;
             _repositoryName = _stringHelper.GetString("OpenRepositoryPrompt");
             _repositoryMeta = _stringHelper.GetString("RepositorySidebarHint");
@@ -160,7 +160,7 @@ namespace Bough.App.ViewModels
 
         public event Action<string> ConflictWindowRequested;
         public event Action ConflictResolutionCompleted;
-        internal Func<GitRepository, int, string, string, Task<bool>> PushAfterCommitRequestedAsync { get; set; }
+        internal Func<GitRepository, int, string, GitPushTarget, Task<bool>> PushAfterCommitRequestedAsync { get; set; }
 
         internal void StartAutoFetch()
         {
@@ -1811,21 +1811,16 @@ namespace Bough.App.ViewModels
         }
 
         // Returns null when nothing is pushed after this commit.
-        private Task<string> ReadPushAddressesForCommitAsync(GitRepository repository)
+        private Task<GitPushTarget> ReadPushTargetForCommitAsync(GitRepository repository)
         {
             if (_settingsService.PushAfterCommit == false)
             {
-                return Task.FromResult<string>(null);
+                return Task.FromResult<GitPushTarget>(null);
             }
-            if (RemoteOperations.HasUpstream == true)
-            {
-                // Earlier work that still runs, such as a rebase, can detach the branch, but the shown state is from before it.
-                return RemoteOperations.GetPushAddressesAsync(repository, RemoteOperations.UpstreamRemote);
-            }
-            return RemoteOperations.GetUpstreamPushAddressesAsync(repository);
+            return RemoteOperations.GetUpstreamPushTargetAsync(repository);
         }
 
-        private async void OnLocalCommitted(string commitHash, Task<string> pushAddresses)
+        private async void OnLocalCommitted(string commitHash, Task<GitPushTarget> pushTargetRead)
         {
             if (_repository == null)
             {
@@ -1845,7 +1840,7 @@ namespace Bough.App.ViewModels
             }
             SetStatusMessage(completionMessage, false);
             bool pushAfterCommit = _settingsService.PushAfterCommit;
-            string expectedPushAddresses;
+            GitPushTarget pushTarget;
             try
             {
                 GitRepository updated = await _repositoryService.OpenAsync(repositoryRoot);
@@ -1873,7 +1868,7 @@ namespace Bough.App.ViewModels
                 {
                     return;
                 }
-                expectedPushAddresses = await pushAddresses;
+                pushTarget = await pushTargetRead;
                 await remoteStateLoad;
                 while (RemoteOperations.IsLoading == true)
                 {
@@ -1898,10 +1893,10 @@ namespace Bough.App.ViewModels
                 ReportActionRefreshFailure(completionMessage, LocalizedText.Lines(completionMessage, new LocalizedText(exception)));
                 return;
             }
-            await PushAfterCommitAsync(repositoryRoot, request, commitHash, expectedPushAddresses);
+            await PushAfterCommitAsync(repositoryRoot, request, commitHash, pushTarget);
         }
 
-        private async Task PushAfterCommitAsync(string repositoryRoot, int request, string commitHash, string expectedPushAddresses)
+        private async Task PushAfterCommitAsync(string repositoryRoot, int request, string commitHash, GitPushTarget pushTarget)
         {
             if (IsCurrentRootRequest(repositoryRoot, request) == false)
             {
@@ -1933,10 +1928,15 @@ namespace Bough.App.ViewModels
                 SetStatusMessage(new LocalizedText("PushAfterCommitNoUpstream"), true);
                 return;
             }
-            if (expectedPushAddresses == null)
+            if (pushTarget == null)
             {
                 // The upstream or this setting was added after the user asked for the commit.
                 SetStatusMessage(new LocalizedText("PushAfterCommitNotStarted"), true);
+                return;
+            }
+            if (state.UpstreamRemote != pushTarget.RemoteName || state.UpstreamBranch != pushTarget.BranchName)
+            {
+                SetStatusMessage(LocalizedText.Lines(new LocalizedText("PushAfterCommitNotStarted"), new LocalizedText("RemotePushUpstreamChanged")), true);
                 return;
             }
 
@@ -1945,7 +1945,7 @@ namespace Bough.App.ViewModels
             {
                 if (PushAfterCommitRequestedAsync != null)
                 {
-                    started = await PushAfterCommitRequestedAsync(RemoteOperations.CurrentRepository, request, commitHash, expectedPushAddresses);
+                    started = await PushAfterCommitRequestedAsync(RemoteOperations.CurrentRepository, request, commitHash, pushTarget);
                 }
             }
             catch (Exception exception)

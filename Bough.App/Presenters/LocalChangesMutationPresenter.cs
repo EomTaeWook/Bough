@@ -185,18 +185,20 @@ namespace Bough.App.Presenters
             }, preferredPath, false, cancellationToken));
         }
 
-        public Task CommitAsync(LocalChangesViewModel screen, GitRepository repository, string message, bool amend, GitWorktreeStatus expectedStatus, Task<string> pushAddresses, LocalizedText operationName)
+        public Task CommitAsync(LocalChangesViewModel screen, GitRepository repository, string message, bool amend, GitWorktreeStatus expectedStatus, Task<GitPushTarget> pushTarget, LocalizedText operationName)
         {
             return EnqueueAsync(screen, repository, operationName, async cancellationToken =>
             {
                 GitCommitResult result = null;
                 await RunOperationAsync(screen, repository, async token =>
                 {
+                    // The target has to be from before the commit. A failure to read it stops the push only, not the commit.
+                    await Task.WhenAny(pushTarget).WaitAsync(token);
                     result = await _workingTreeService.CommitAsync(repository, message, amend, expectedStatus, token);
                     screen.ClearCommittedDraft(repository, message, amend);
                     return true;
                 }, null, false, cancellationToken);
-                screen.ApplyCommitResult(repository, result.CommitHash, pushAddresses, result.ReadError);
+                screen.ApplyCommitResult(repository, result.CommitHash, pushTarget, result.ReadError);
             });
         }
 
