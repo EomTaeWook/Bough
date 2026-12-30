@@ -142,6 +142,7 @@ namespace Bough.Core.Git
             }
 
             using GitProcessGroup processGroup = new(process);
+            bool finished = false;
             try
             {
                 processStarted?.Invoke();
@@ -171,6 +172,7 @@ namespace Bough.Core.Git
 
                 await process.WaitForExitAsync(cancellationToken);
                 await Task.WhenAll(outputTask, errorTask);
+                finished = true;
                 GitCommandResult result = new(process.ExitCode, await outputTask, await errorTask);
 
                 if (allowFailure == false)
@@ -191,7 +193,7 @@ namespace Bough.Core.Git
             }
             finally
             {
-                if (process.HasExited == false)
+                if (finished == false)
                 {
                     await processGroup.StopAsync();
                 }
@@ -286,6 +288,7 @@ namespace Bough.Core.Git
 
             using GitProcessGroup processGroup = new(process);
             Task<string> standardErrorTask = null;
+            bool finished = false;
             bool operationFailed = false;
             try
             {
@@ -305,6 +308,7 @@ namespace Bough.Core.Git
 
                 await process.WaitForExitAsync(cancellationToken);
                 string standardError = await standardErrorTask;
+                finished = true;
                 if (process.ExitCode != 0)
                 {
                     standardError = standardError.Trim();
@@ -327,7 +331,7 @@ namespace Bough.Core.Git
             {
                 try
                 {
-                    if (process.HasExited == false)
+                    if (finished == false)
                     {
                         await processGroup.StopAsync();
                     }
