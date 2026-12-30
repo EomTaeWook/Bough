@@ -12,6 +12,7 @@ namespace Bough.Core.Git
 {
     public class GitReferenceService
     {
+        private const string _checkedRemoteName = "bough-checked-address";
         private static readonly GitTagNameComparer _tagNameComparer = new();
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private static readonly string[] _allReferencesArguments = new string[] { "for-each-ref", "--format=%(refname)%00%(objectname)%00%(HEAD)%00%(objecttype)%00%(*objectname)%00%(*objecttype)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)%00%(symref)", "refs/heads", "refs/remotes", "refs/tags" };
@@ -354,48 +355,151 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, CancellationToken cancellationToken = default)
+        // Returns why the entry in the local list was kept after the deletion, or null when it was removed.
+        public async Task<GitException> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
             ArgumentNullException.ThrowIfNull(branch);
 
             string branchReference = $"refs/heads/{branch.Name}";
-            GitCommandResult addresses = await _runner.RunAsync(repository.RootPath, new string[] { "remote", "get-url", "--push", "--all", "--", branch.RemoteName }, true, cancellationToken);
-            string[] pushUrls = SplitLines(addresses.Output);
-            if (addresses.ExitCode != 0 || pushUrls.Length == 0)
+            GitCommandResult fetchAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, false, cancellationToken);
+            GitCommandResult pushAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, true, cancellationToken);
+            string[] pushUrls = SplitLines(pushAddresses.Output).Distinct().ToArray();
+            if (pushUrls.Length == 0)
             {
-                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, addresses.Error.Trim());
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, branch.RemoteName, pushAddresses.Error.Trim());
             }
 
             // Git deletes the branch at every push address, which can differ from the address that it fetches from.
+            // After a partial deletion the servers that no longer have the branch are skipped, so that the rest can be retried.
+            List<string> targets = new();
             foreach (string pushUrl in pushUrls)
             {
-                await VerifyRemoteBranchAsync(repository, branch, branchReference, pushUrl, cancellationToken);
+                if (await HasDeletableBranchAsync(repository, branch, branchReference, pushUrl, cancellationToken) == true)
+                {
+                    targets.Add(pushUrl);
+                }
+            }
+            if (targets.Count == 0)
+            {
+                throw new GitException("ReferenceRemoteBranchDeleteMissing", null, branch.FullName);
             }
 
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath,
-                new string[] { "push", "--porcelain", $"--force-with-lease={branchReference}:{branch.CommitHash}", branch.RemoteName, $":{branchReference}" }, true, cancellationToken);
-            if (result.ExitCode != 0)
+            int failedExitCode = 0;
+            List<string> deletedAddresses = new();
+            List<string> failedAddresses = new();
+            List<string> errors = new();
+            foreach (string pushUrl in targets)
             {
-                string error = result.Error.Trim();
-                foreach (string pushUrl in pushUrls)
+                GitCommandResult result = await PushToAddressAsync(repository, pushUrl,
+                    new string[] { $"--force-with-lease={branchReference}:{branch.CommitHash}" }, $":{branchReference}", cancellationToken);
+                if (result.ExitCode == 0)
                 {
-                    error = RedactRemoteOutput(error, pushUrl);
+                    deletedAddresses.Add(SanitizeUrl(pushUrl));
+                    continue;
                 }
-                if (error.Length == 0)
+                failedExitCode = result.ExitCode;
+                failedAddresses.Add(SanitizeUrl(pushUrl));
+                string error = RedactRemoteOutput(result.Error.Trim(), pushUrl);
+                if (error.Length > 0)
                 {
-                    throw new GitException("ReferenceRemoteBranchDeleteFailedWithoutOutput", null, branch.FullName, result.ExitCode);
+                    errors.Add(error);
                 }
-                throw new GitException("ReferenceRemoteBranchDeleteFailed", null, branch.FullName, error);
+            }
+            if (failedAddresses.Count > 0)
+            {
+                if (deletedAddresses.Count > 0)
+                {
+                    throw new GitException("ReferenceRemoteBranchDeletePartlyFailed", null, branch.FullName,
+                        string.Join(", ", deletedAddresses), string.Join(", ", failedAddresses), string.Join('\n', errors));
+                }
+                if (errors.Count == 0)
+                {
+                    throw new GitException("ReferenceRemoteBranchDeleteFailedWithoutOutput", null, branch.FullName, failedExitCode);
+                }
+                throw new GitException("ReferenceRemoteBranchDeleteFailed", null, branch.FullName, string.Join('\n', errors));
+            }
+
+            return await RemoveTrackingBranchAsync(repository, branch, fetchAddresses.Output, pushAddresses.Output, cancellationToken);
+        }
+
+        private Task<GitCommandResult> ReadRemoteAddressesAsync(GitRepository repository, string remoteName, bool push, CancellationToken cancellationToken)
+        {
+            string[] arguments = new string[] { "remote", "get-url", "--all", "--", remoteName };
+            if (push == true)
+            {
+                arguments = new string[] { "remote", "get-url", "--push", "--all", "--", remoteName };
+            }
+            return _runner.RunAsync(repository.RootPath, arguments, true, cancellationToken);
+        }
+
+        private async Task<GitException> RemoveTrackingBranchAsync(GitRepository repository, GitRemoteBranch branch, string fetchAddresses, string pushAddresses, CancellationToken cancellationToken)
+        {
+            // The same remote name can point at another server by now. Its entry must not be removed for a branch that was deleted elsewhere.
+            GitCommandResult currentFetchAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, false, cancellationToken);
+            GitCommandResult currentPushAddresses = await ReadRemoteAddressesAsync(repository, branch.RemoteName, true, cancellationToken);
+            if (currentFetchAddresses.Output != fetchAddresses)
+            {
+                return new GitException("ReferenceTrackingBranchKeptRemoteChanged", null, branch.FullName);
+            }
+            if (currentPushAddresses.Output != pushAddresses)
+            {
+                return new GitException("ReferenceTrackingBranchKeptRemoteChanged", null, branch.FullName);
             }
 
             string trackingReference = $"refs/remotes/{branch.FullName}";
-            await _runner.RunAsync(repository.RootPath,
+            GitCommandResult removed = await _runner.RunAsync(repository.RootPath,
                 new string[] { "update-ref", "-d", trackingReference, branch.CommitHash }, true, cancellationToken);
+            if (removed.ExitCode == 0)
+            {
+                return null;
+            }
+            GitCommandResult existing = await _runner.RunAsync(repository.RootPath,
+                new string[] { "show-ref", "--verify", "--quiet", trackingReference }, true, cancellationToken);
+            if (existing.ExitCode == 1)
+            {
+                // A fetch removed it first.
+                return null;
+            }
+            return new GitException("ReferenceTrackingBranchDeleteFailed", null, branch.FullName, removed.Error.Trim());
         }
 
-        private async Task VerifyRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, string branchReference, string pushUrl, CancellationToken cancellationToken)
+        // Pushes to exactly this address. A plain address could still be redirected by a pushInsteadOf rule,
+        // which Git does not apply to the explicit push address of a remote. The remote exists for this command only.
+        private Task<GitCommandResult> PushToAddressAsync(GitRepository repository, string pushUrl, string[] options, string referenceMapping, CancellationToken cancellationToken)
         {
+            List<string> arguments = new()
+            {
+                "-c", $"remote.{_checkedRemoteName}.url={pushUrl}",
+                "-c", $"remote.{_checkedRemoteName}.pushurl={pushUrl}",
+                "push", "--porcelain"
+            };
+            arguments.AddRange(options);
+            arguments.Add("--");
+            arguments.Add(_checkedRemoteName);
+            arguments.Add(referenceMapping);
+            return _runner.RunAsync(repository.RootPath, arguments, true, cancellationToken);
+        }
+
+        // The address already has the insteadOf rules applied. Git applies them again to an address that it is given, and that could lead to another server.
+        private async Task EnsureAddressIsFinalAsync(GitRepository repository, string remoteName, string pushUrl, CancellationToken cancellationToken)
+        {
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath,
+                new string[] { "ls-remote", "--get-url", "--", pushUrl }, true, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                throw new GitException("ReferenceRemoteUrlUnreadable", null, remoteName, RedactRemoteOutput(result.Error.Trim(), pushUrl));
+            }
+            if (result.Output.Trim() != pushUrl)
+            {
+                throw new GitException("RemoteAddressRewritten", null, remoteName);
+            }
+        }
+
+        // False when this server does not have the branch.
+        private async Task<bool> HasDeletableBranchAsync(GitRepository repository, GitRemoteBranch branch, string branchReference, string pushUrl, CancellationToken cancellationToken)
+        {
+            await EnsureAddressIsFinalAsync(repository, branch.RemoteName, pushUrl, cancellationToken);
             GitCommandResult remote = await _runner.RunAsync(repository.RootPath,
                 new string[] { "ls-remote", "--symref", "--", pushUrl, "HEAD", branchReference }, true, cancellationToken);
             if (remote.ExitCode != 0)
@@ -422,12 +526,13 @@ namespace Bough.Core.Git
             }
             if (currentHash.Length == 0)
             {
-                throw new GitException("ReferenceRemoteBranchDeleteMissing", null, branch.FullName);
+                return false;
             }
             if (string.Equals(currentHash, branch.CommitHash, StringComparison.OrdinalIgnoreCase) == false)
             {
                 throw new GitException("ReferenceRemoteBranchDeleteChanged", null, branch.FullName);
             }
+            return true;
         }
 
         public async Task CreateLightweightTagAsync(GitRepository repository, string tagName, string target, CancellationToken cancellationToken = default)
@@ -912,6 +1017,7 @@ namespace Bough.Core.Git
             {
                 throw new GitException("TagPushUrlChanged", null, remoteName);
             }
+            await EnsureAddressIsFinalAsync(repository, remoteName, expectedPushUrl, cancellationToken);
             GitCommandResult lookup = await _runner.RunAsync(repository.RootPath, new string[] { "ls-remote", "--refs", "--exit-code", "--", expectedPushUrl, tag.ReferenceName }, true, cancellationToken);
             if (lookup.ExitCode != 0)
             {
@@ -947,7 +1053,8 @@ namespace Bough.Core.Git
                 }
                 throw new GitException("TagPushRemoteConflict", null, tag.Name, remoteName);
             }
-            GitCommandResult pushed = await _runner.RunAsync(repository.RootPath, new string[] { "push", "--porcelain", "--no-force", "--no-mirror", "--no-tags", "--no-follow-tags", "--no-prune", "--recurse-submodules=no", "--", expectedPushUrl, tag.ObjectId + ":" + tag.ReferenceName }, true, cancellationToken);
+            GitCommandResult pushed = await PushToAddressAsync(repository, expectedPushUrl,
+                new string[] { "--no-force", "--no-mirror", "--no-tags", "--no-follow-tags", "--no-prune", "--recurse-submodules=no" }, tag.ObjectId + ":" + tag.ReferenceName, cancellationToken);
             if (pushed.ExitCode != 0)
             {
                 throw new GitRemoteOperationException("TagPushFailed", RedactRemoteOutput(pushed.Error.Trim(), expectedPushUrl), tag.Name, remoteName);
@@ -976,13 +1083,14 @@ namespace Bough.Core.Git
             {
                 throw new GitException("TagDeleteRemoteUrlChanged", null, preview.RemoteName);
             }
+            await EnsureAddressIsFinalAsync(repository, preview.RemoteName, preview.PushUrl, cancellationToken);
             string current = await ReadRemoteTagObjectIdAsync(repository, preview.RemoteName, preview.PushUrl, preview.TagName, cancellationToken);
             if (current != preview.ObjectId)
             {
                 throw new GitException("TagDeleteRemoteChanged", null, preview.RemoteName, preview.TagName);
             }
-            GitCommandResult deleted = await _runner.RunAsync(repository.RootPath,
-                new string[] { "push", "--porcelain", "--no-follow-tags", $"--force-with-lease={preview.ReferenceName}:{preview.ObjectId}", "--", preview.PushUrl, $":{preview.ReferenceName}" }, true, cancellationToken);
+            GitCommandResult deleted = await PushToAddressAsync(repository, preview.PushUrl,
+                new string[] { "--no-follow-tags", $"--force-with-lease={preview.ReferenceName}:{preview.ObjectId}" }, $":{preview.ReferenceName}", cancellationToken);
             if (deleted.ExitCode != 0)
             {
                 string error = RedactRemoteOutput(deleted.Error.Trim(), preview.PushUrl);

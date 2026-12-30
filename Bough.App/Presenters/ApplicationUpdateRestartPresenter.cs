@@ -4,12 +4,14 @@ using System.Threading.Tasks;
 using Bough.App.Interfaces;
 using Bough.App.Infrastructure.Updates;
 using Bough.App.Infrastructure.Models.Updates;
+using Bough.App.Localization;
 
 namespace Bough.App.Presenters
 {
     public class ApplicationUpdateRestartPresenter : IApplicationUpdateRestart
     {
         private readonly ApplicationUpdateInstaller _installer;
+        private readonly GitErrorLocalizer _errorLocalizer;
         private readonly CancellationTokenSource _windowLifetime = new();
         private MainWindow _window;
         private ApplicationUpdateInstallPlan _pendingPlan;
@@ -17,9 +19,10 @@ namespace Bough.App.Presenters
         private bool _requestPending;
         private bool _shutdownAccepted;
 
-        public ApplicationUpdateRestartPresenter(ApplicationUpdateInstaller installer)
+        public ApplicationUpdateRestartPresenter(ApplicationUpdateInstaller installer, GitErrorLocalizer errorLocalizer)
         {
             _installer = installer;
+            _errorLocalizer = errorLocalizer;
         }
 
         internal void BindWindow(MainWindow window)
@@ -131,6 +134,11 @@ namespace Bough.App.Presenters
                 {
                     // The helper replaces nothing without the authorization, so this application has to open again by itself.
                     _installer.ReopenAfterFailure(plan);
+                    if (_installer.UnreportedFailure != null)
+                    {
+                        // No window is left here, so the operating system shows the reason.
+                        _installer.ShowFailure(_errorLocalizer.GetDisplayMessage(_installer.UnreportedFailure));
+                    }
                 }
             }
             finally

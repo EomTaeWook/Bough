@@ -18,32 +18,39 @@ namespace Bough.Core.Git
 
         public string FilePath { get; }
 
-        // True when the file exists but could not be read, so that the default values are in use.
+        // True when the file exists but could not be read or holds no value, so that the default values are in use.
         public bool ReadFailed { get; private set; }
 
         public T Read<T>() where T : class, new()
         {
-            if (File.Exists(FilePath) == false)
-            {
-                return new T();
-            }
-
+            // File.Exists also returns false for a file that cannot be accessed, so only the read itself tells whether the file is missing.
+            string reason;
             try
             {
                 T value = JsonSerializer.Deserialize<T>(File.ReadAllText(FilePath));
-                if (value == null)
+                if (value != null)
                 {
-                    return new T();
+                    return value;
                 }
-                return value;
+                reason = "NoValue";
+            }
+            catch (FileNotFoundException)
+            {
+                return new T();
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return new T();
             }
             catch (Exception exception) when (exception is JsonException || exception is IOException || exception is UnauthorizedAccessException)
             {
-                LogHelper.Error($"The settings file could not be read. file:{Path.GetFileName(FilePath)}, reason:{exception.GetType().Name}.");
-                ReadFailed = true;
-                _keepUnreadFile = true;
-                return new T();
+                reason = exception.GetType().Name;
             }
+
+            LogHelper.Error($"The settings file could not be read. file:{Path.GetFileName(FilePath)}, reason:{reason}.");
+            ReadFailed = true;
+            _keepUnreadFile = true;
+            return new T();
         }
 
         public void Write<T>(T value)
@@ -56,10 +63,15 @@ namespace Bough.Core.Git
                 File.WriteAllText(temporaryPath, JsonSerializer.Serialize(value));
                 if (_keepUnreadFile == true)
                 {
-                    if (File.Exists(FilePath) == true)
+                    string keptName = $"{Path.GetFileNameWithoutExtension(FilePath)}.unread-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(FilePath)}";
+                    try
                     {
-                        string keptName = $"{Path.GetFileNameWithoutExtension(FilePath)}.unread-{DateTime.Now:yyyyMMdd-HHmmss}{Path.GetExtension(FilePath)}";
+                        // A failed copy also stops the save, so that the file is never replaced without a copy.
                         File.Copy(FilePath, Path.Combine(directory, keptName), false);
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        // The file was removed after the read, so there is nothing to keep.
                     }
                     _keepUnreadFile = false;
                 }

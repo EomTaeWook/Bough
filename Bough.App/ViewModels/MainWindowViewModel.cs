@@ -121,6 +121,7 @@ namespace Bough.App.ViewModels
             References.ActionFailed += message => SetStatusMessage(message, true);
             References.ActionRefreshFailed += ReportActionRefreshFailure;
             References.EarlierActionFailed += KeepProblem;
+            References.ActionCleanupFailed += KeepProblem;
             References.RepositoryChanged += OnReferenceRepositoryChanged;
             References.ReferenceRefreshRequired += OnReferenceRefreshRequired;
             References.TagCommitSelected += OnTagCommitSelected;

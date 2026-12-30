@@ -29,11 +29,16 @@ namespace Bough.App.Presenters
                 token => _referenceService.DeleteLocalBranchAsync(repository, branch, token), applyResult);
         }
 
+        // applyResult receives why the entry in the local list was kept, or null when it was removed.
         public Task<bool> DeleteRemoteBranchAsync(GitRepository repository, GitRemoteBranch branch, string operationName,
-            Func<Task<bool>> applyResult)
+            Func<GitException, Task<bool>> applyResult)
         {
-            return RunDeletionAsync(repository, operationName,
-                token => _referenceService.DeleteRemoteBranchAsync(repository, branch, token), applyResult);
+            return _operationQueue.EnqueueAsync(repository.RootPath, operationName, async token =>
+            {
+                token.ThrowIfCancellationRequested();
+                GitException cleanupError = await _referenceService.DeleteRemoteBranchAsync(repository, branch, token);
+                return await applyResult(cleanupError);
+            });
         }
 
         public Task<bool> CreateTagAsync(GitRepository repository, string name, string commitHash, string operationName,

@@ -250,12 +250,20 @@ namespace Bough.App.Infrastructure.Updates
         }
 
         // Opens the installed application again when the update could not be handed over after the normal shutdown.
+        // When that fails too, UnreportedFailure tells what the user has to open.
         internal void ReopenAfterFailure(ApplicationUpdateInstallPlan plan)
         {
-            ApplicationUpdateInstallManifest manifest = new();
-            manifest.InstallPath = Path.GetFullPath(_environment.ExecutablePath);
-            manifest.WorkingDirectory = Path.GetDirectoryName(manifest.InstallPath);
-            StartInstalled(manifest, plan.Directory, "AppUpdateCorePrepareFailed");
+            try
+            {
+                ApplicationUpdateInstallManifest manifest = new();
+                manifest.InstallPath = Path.GetFullPath(_environment.ExecutablePath);
+                manifest.WorkingDirectory = Path.GetDirectoryName(manifest.InstallPath);
+                StartInstalled(manifest, plan.Directory, "AppUpdateCorePrepareFailed");
+            }
+            catch (Exception exception)
+            {
+                UnreportedFailure = new ApplicationUpdateException(ReopenFailedCode, exception, _environment.ExecutablePath);
+            }
         }
 
         public async Task<int> RunHelperAsync(string manifestPath)

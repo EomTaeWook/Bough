@@ -97,6 +97,8 @@ namespace Bough.App.ViewModels
         public event Action<GitRepository, string> TagPushCompleted;
         public event Action<LocalizedText> ActionCompleted;
         public event Action<LocalizedText> EarlierActionFailed;
+        // The action itself succeeded. The main window keeps this notice until the user closes it.
+        public event Action<LocalizedText> ActionCleanupFailed;
         public event Action<LocalizedText> ActionFailed;
         // Carries the action's own result and the message that also explains the failed read.
         public event Action<LocalizedText, LocalizedText> ActionRefreshFailed;
@@ -727,10 +729,20 @@ namespace Bough.App.ViewModels
             }
 
             GitRepository repository = _repository;
-            return await QueueBranchDeletionAsync(repository,
+            GitException cleanupError = null;
+            bool deleted = await QueueBranchDeletionAsync(repository,
                 new LocalizedText("ReferenceRemoteBranchDeleted", branch.FullName),
                 applyResult => _mutationPresenter.DeleteRemoteBranchAsync(repository, branch,
-                    _stringHelper.Format("ReferenceDeletingBranch", branch.FullName), applyResult));
+                    _stringHelper.Format("ReferenceDeletingBranch", branch.FullName), error =>
+                    {
+                        cleanupError = error;
+                        return applyResult();
+                    }));
+            if (cleanupError != null)
+            {
+                ActionCleanupFailed?.Invoke(new LocalizedText(cleanupError));
+            }
+            return deleted;
         }
 
         private async Task<bool> QueueBranchDeletionAsync(GitRepository repository, LocalizedText success,

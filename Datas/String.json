@@ -7714,5 +7714,29 @@
     "Name": "ConflictSourceWithRevision",
     "Kor": "{0} · {1}",
     "Eng": "{0} · {1}"
+  },
+  {
+    "Id": 3387,
+    "Name": "RemoteAddressRewritten",
+    "Kor": "원격 '{0}'의 Push 주소가 Git 설정의 주소 변경 규칙(insteadOf) 때문에 다른 주소로 한 번 더 바뀝니다. 다른 서버로 갈 수 있어 실행하지 않았습니다. Git 설정의 규칙을 확인하세요.",
+    "Eng": "An address rule (insteadOf) in the Git settings changes the push address of remote '{0}' once more. Nothing was sent, because it could reach another server. Check the rules in the Git settings."
+  },
+  {
+    "Id": 3388,
+    "Name": "ReferenceRemoteBranchDeletePartlyFailed",
+    "Kor": "{0} 원격 브랜치를 일부 서버에서만 삭제했습니다. 다시 삭제하면 남은 서버에서만 실행합니다.\n삭제한 서버: {1}\n삭제하지 못한 서버: {2}\n{3}",
+    "Eng": "Remote branch {0} was deleted on some of the servers only. Delete it again to run on the remaining servers.\nDeleted on: {1}\nNot deleted on: {2}\n{3}"
+  },
+  {
+    "Id": 3389,
+    "Name": "ReferenceTrackingBranchKeptRemoteChanged",
+    "Kor": "목록에서 {0} 항목을 지우지 않았습니다. 브랜치를 삭제하는 동안 원격 설정이 바뀌었습니다. '삭제된 브랜치 정리'를 켜고 Fetch하면 목록이 갱신됩니다.",
+    "Eng": "The entry {0} was kept in the list, because the settings of the remote changed while the branch was being deleted. Fetch with 'Prune deleted branches' to update the list."
+  },
+  {
+    "Id": 3390,
+    "Name": "ReferenceTrackingBranchDeleteFailed",
+    "Kor": "원격 브랜치는 삭제했지만 목록에서 {0} 항목을 지우지 못했습니다. '삭제된 브랜치 정리'를 켜고 Fetch하면 목록이 갱신됩니다.\n{1}",
+    "Eng": "The remote branch was deleted, but the entry {0} could not be removed from the list. Fetch with 'Prune deleted branches' to update the list.\n{1}"
   }
 ]
