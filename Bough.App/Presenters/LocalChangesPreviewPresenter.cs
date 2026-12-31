@@ -14,6 +14,7 @@ namespace Bough.App.Presenters
         private GitRepository _pendingRepository;
         private GitWorktreeFile _pendingFile;
         private bool _pendingStaged;
+        private bool _pendingLoadLargeDiff;
         private int _pendingRequestVersion;
         private int _version;
         private Task _consumerTask;
@@ -28,7 +29,7 @@ namespace Bough.App.Presenters
             _service = service;
         }
 
-        public void Request(GitWorktreeFile file, bool staged)
+        public void Request(GitWorktreeFile file, bool staged, bool loadLargeDiff)
         {
             Invalidate();
             _pendingRepository = _screen.CurrentRepository;
@@ -38,6 +39,7 @@ namespace Bough.App.Presenters
             }
             _pendingFile = file;
             _pendingStaged = staged;
+            _pendingLoadLargeDiff = loadLargeDiff;
             _pendingRequestVersion = _screen.WorktreeRequestVersion;
             _screen.BeginPreviewDisplay();
             if (_suspended)
@@ -84,7 +86,7 @@ namespace Bough.App.Presenters
                 return;
             }
             _resumeNeeded = false;
-            _screen.RequestSelectedPreview();
+            _screen.RequestSelectedPreview(false);
         }
 
         // A large text would lay out the screen again while the user reads the open menu.
@@ -117,6 +119,7 @@ namespace Bough.App.Presenters
                     GitRepository repository = _pendingRepository;
                     GitWorktreeFile file = _pendingFile;
                     bool staged = _pendingStaged;
+                    bool loadLargeDiff = _pendingLoadLargeDiff;
                     int requestVersion = _pendingRequestVersion;
                     int version = _version;
                     _pendingFile = null;
@@ -128,7 +131,7 @@ namespace Bough.App.Presenters
                         {
                             continue;
                         }
-                        GitFilePreview preview = await Task.Run(() => _service.GetPreviewAsync(repository, file, staged, cancellation.Token), cancellation.Token);
+                        GitFilePreview preview = await Task.Run(() => _service.GetPreviewAsync(repository, file, staged, loadLargeDiff, cancellation.Token), cancellation.Token);
                         while (_menuClosed != null)
                         {
                             await _menuClosed.Task.WaitAsync(cancellation.Token);

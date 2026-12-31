@@ -127,6 +127,7 @@ namespace Bough.App.ViewModels
             UnstageAllCommand = new QueuedAsyncRelayCommand(UnstageAllAsync, CanUnstageAll, ShowMutationCommandError);
             CommitCommand = new QueuedAsyncRelayCommand(CommitAsync, CanCommit, ShowMutationCommandError);
             OpenResolveCommand = new RelayCommand(OpenResolve, CanOpenResolve);
+            LoadLargeDiffCommand = new RelayCommand(LoadLargeDiff);
         }
 
         public event Action<string> ResolveRequested;
@@ -203,6 +204,8 @@ namespace Bough.App.ViewModels
         public QueuedAsyncRelayCommand CommitCommand { get; }
 
         public RelayCommand OpenResolveCommand { get; }
+
+        public RelayCommand LoadLargeDiffCommand { get; }
 
         public string HeadingText { get { return _stringHelper.GetString("LocalChangesHeading"); } }
 
@@ -399,6 +402,20 @@ namespace Bough.App.ViewModels
             }
         }
 
+        public bool HasLargeDiff
+        {
+            get
+            {
+                if (_hunkPreview == null)
+                {
+                    return false;
+                }
+                return _hunkPreview.IsDiffTooLarge;
+            }
+        }
+
+        public string LoadLargeDiffText { get { return _stringHelper.GetString("LoadLargeDiff"); } }
+
         public string PreviewSelectionActionText
         {
             get
@@ -586,7 +603,7 @@ namespace Bough.App.ViewModels
                 {
                     SelectedStagedFile = null;
                     SelectedConflictFile = null;
-                    _previewPresenter.Request(value, false);
+                    _previewPresenter.Request(value, false, false);
                 }
                 else
                 {
@@ -686,7 +703,7 @@ namespace Bough.App.ViewModels
                 {
                     SelectedUnstagedFile = null;
                     SelectedConflictFile = null;
-                    _previewPresenter.Request(value, true);
+                    _previewPresenter.Request(value, true, false);
                 }
                 else
                 {
@@ -712,7 +729,7 @@ namespace Bough.App.ViewModels
                 {
                     SelectedUnstagedFile = null;
                     SelectedStagedFile = null;
-                    _previewPresenter.Request(value, false);
+                    _previewPresenter.Request(value, false, false);
                 }
                 else
                 {
@@ -1094,18 +1111,28 @@ namespace Bough.App.ViewModels
 
         public void ReleasePreviewMenuHold() { _previewPresenter.ReleaseMenuHold(); }
 
-        internal void RequestSelectedPreview()
+        internal void RequestSelectedPreview(bool loadLargeDiff)
         {
             if (SelectedStagedFile != null)
             {
-                _previewPresenter.Request(SelectedStagedFile, true);
+                _previewPresenter.Request(SelectedStagedFile, true, loadLargeDiff);
                 return;
             }
             GitWorktreeFile file = SelectedUnstagedFile ?? SelectedConflictFile;
             if (file != null)
             {
-                _previewPresenter.Request(file, false);
+                _previewPresenter.Request(file, false, loadLargeDiff);
             }
+        }
+
+        // Only this one read shows the whole diff. A refresh or another selection goes back to the notice.
+        private void LoadLargeDiff()
+        {
+            if (HasLargeDiff == false)
+            {
+                return;
+            }
+            RequestSelectedPreview(true);
         }
 
         internal bool IsPreviewSelection(GitWorktreeFile file, bool staged)
@@ -1143,6 +1170,7 @@ namespace Bough.App.ViewModels
             PreviewText = preview.Text;
             SetLocalizedPreviewDescription(new LocalizedText(preview.DescriptionCode, preview.DescriptionArguments.ToArray()));
             OnPropertyChanged(nameof(HasPreviewHunks));
+            OnPropertyChanged(nameof(HasLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 
@@ -1151,6 +1179,7 @@ namespace Bough.App.ViewModels
             _hunkPreview = null;
             _hunkRepository = null;
             OnPropertyChanged(nameof(HasPreviewHunks));
+            OnPropertyChanged(nameof(HasLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 

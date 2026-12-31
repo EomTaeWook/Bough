@@ -50,6 +50,7 @@ namespace Bough.App.ViewModels
         private GitStashEntry _pendingDrop;
         private string _stashMessage;
         private string _previewDiff;
+        private bool _hasLargeDiff;
         private string _errorText;
         private string _statusText;
         private string _firstConflictPath;
@@ -109,6 +110,7 @@ namespace Bough.App.ViewModels
             RequestDropCommand = new RelayCommand(RequestDrop, CanUseSelected);
             CancelDropCommand = new RelayCommand(CancelDrop);
             OpenResolveCommand = new RelayCommand(OpenResolve, CanOpenResolve);
+            LoadLargeDiffCommand = new RelayCommand(LoadLargeDiff);
         }
 
         public event Action<string> ResolveRequested;
@@ -128,6 +130,8 @@ namespace Bough.App.ViewModels
         public RelayCommand CancelDropCommand { get; }
 
         public RelayCommand OpenResolveCommand { get; }
+
+        public RelayCommand LoadLargeDiffCommand { get; }
 
         internal StringHelper Strings { get { return _stringHelper; } }
         public override void RefreshLocalization()
@@ -163,6 +167,10 @@ namespace Bough.App.ViewModels
         public string PreviewFilesHeadingText { get { return _stringHelper.GetString("StashChangedFiles"); } }
 
         public string PreviewDiffHeadingText { get { return _stringHelper.GetString("StashDiffHeading"); } }
+
+        public string LargeDiffNoticeText { get { return _stringHelper.GetString("LargeDiffNotShown"); } }
+
+        public string LoadLargeDiffText { get { return _stringHelper.GetString("LoadLargeDiff"); } }
 
         public string OpenResolveText { get { return _stringHelper.GetString("OpenResolve"); } }
 
@@ -277,10 +285,11 @@ namespace Bough.App.ViewModels
                 _previewPresenter.Invalidate();
                 _previewFiles.Clear();
                 PreviewDiff = string.Empty;
+                HasLargeDiff = false;
                 NotifyCommandStates();
                 if (value != null)
                 {
-                    _previewPresenter.Request(value);
+                    _previewPresenter.Request(value, false);
                 }
             }
         }
@@ -289,6 +298,12 @@ namespace Bough.App.ViewModels
         {
             get { return _previewDiff; }
             private set { SetProperty(ref _previewDiff, value); }
+        }
+
+        public bool HasLargeDiff
+        {
+            get { return _hasLargeDiff; }
+            private set { SetProperty(ref _hasLargeDiff, value); }
         }
 
         public string ErrorText
@@ -354,6 +369,7 @@ namespace Bough.App.ViewModels
             _previewFiles.Clear();
             _stashTargets.Clear();
             PreviewDiff = string.Empty;
+            HasLargeDiff = false;
             ErrorText = string.Empty;
             StatusText = string.Empty;
             _firstConflictPath = null;
@@ -632,6 +648,18 @@ namespace Bough.App.ViewModels
                 _previewFiles.Add(file);
             }
             PreviewDiff = preview.Diff;
+            HasLargeDiff = preview.IsDiffTooLarge;
+        }
+
+        // Only this one read shows the whole diff. Selecting the entry again goes back to the notice.
+        private void LoadLargeDiff()
+        {
+            if (_selectedStash == null)
+            {
+                return;
+            }
+            HasLargeDiff = false;
+            _previewPresenter.Request(_selectedStash, true);
         }
 
         internal void ApplyPreviewError(Exception exception)

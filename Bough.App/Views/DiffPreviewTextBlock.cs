@@ -19,6 +19,8 @@ namespace Bough.App.Views
         public static readonly StyledProperty<string> PreviousLineNumbersTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(PreviousLineNumbersText), string.Empty);
         public static readonly StyledProperty<string> CurrentLineNumbersTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(CurrentLineNumbersText), string.Empty);
 
+        // Drawing a selection reads the rest of a run again for every line in it, so a long run would stop the screen for minutes.
+        private const int _maximumRunLength = 2048;
         private readonly List<int> _lineStarts = [];
         private readonly List<int> _lineEnds = [];
         private readonly List<int> _rawLineStarts = [];
@@ -88,8 +90,8 @@ namespace Bough.App.Views
             }
             if (change.Property == SelectWholeLinesProperty)
             {
+                // The text stays the same. Building it again would also lay out every line again.
                 ResetLineSelection();
-                UpdateInlines();
                 return;
             }
             if (change.Property == SelectionStartProperty)
@@ -475,6 +477,7 @@ namespace Bough.App.Views
                 StringBuilder untrackedNumbers = new();
                 int lineNumber = 1;
                 int untrackedPosition = 0;
+                int runStart = 0;
                 while (untrackedPosition < text.Length)
                 {
                     int lineEnd = text.IndexOf('\n', untrackedPosition);
@@ -494,10 +497,18 @@ namespace Bough.App.Views
                     AppendLineNumber(untrackedNumbers, lineNumber, lineEnd < text.Length);
                     lineNumber++;
                     untrackedPosition = nextPosition;
+                    if (untrackedPosition - runStart >= _maximumRunLength)
+                    {
+                        inlines.Add(new Run(text.Substring(runStart, untrackedPosition - runStart)));
+                        runStart = untrackedPosition;
+                    }
                 }
                 PreviousLineNumbersText = string.Empty;
                 CurrentLineNumbersText = untrackedNumbers.ToString();
-                inlines.Add(new Run(text));
+                if (runStart < text.Length)
+                {
+                    inlines.Add(new Run(text.Substring(runStart)));
+                }
                 Inlines = inlines;
                 RestoreSelection(selectionStart, selectionEnd, restoreLineSelection);
                 UpdateSelectedChangeLines();
@@ -578,6 +589,10 @@ namespace Bough.App.Views
                 {
                     AddSegment(inlines, segment, segmentBrush);
                     segmentBrush = lineBrush;
+                }
+                if (segment.Length >= _maximumRunLength)
+                {
+                    AddSegment(inlines, segment, segmentBrush);
                 }
 
                 segment.Append(text, position, lineLength);

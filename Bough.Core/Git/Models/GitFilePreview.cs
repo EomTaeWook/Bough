@@ -30,6 +30,9 @@ namespace Bough.Core.Git.Models
 
         public IReadOnlyList<GitDiffHunk> Hunks { get; internal set; } = Array.Empty<GitDiffHunk>();
 
+        // The text is left out until the user asks for it.
+        public bool IsDiffTooLarge { get; internal set; }
+
         public bool IsStaged { get; internal set; }
 
         public string Path

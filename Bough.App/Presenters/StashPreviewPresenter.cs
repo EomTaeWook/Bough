@@ -13,6 +13,7 @@ namespace Bough.App.Presenters
         private readonly GitStashService _service;
         private GitRepository _pendingRepository;
         private GitStashEntry _pendingEntry;
+        private bool _pendingLoadLargeDiff;
         private int _pendingRequestVersion;
         private int _version;
         private Task _consumerTask;
@@ -27,7 +28,7 @@ namespace Bough.App.Presenters
             _service = service;
         }
 
-        public void Request(GitStashEntry entry)
+        public void Request(GitStashEntry entry, bool loadLargeDiff)
         {
             Invalidate();
             _stopped = false;
@@ -37,6 +38,7 @@ namespace Bough.App.Presenters
                 return;
             }
             _pendingEntry = entry;
+            _pendingLoadLargeDiff = loadLargeDiff;
             _pendingRequestVersion = _screen.RequestVersion;
             if (_suspended)
             {
@@ -73,7 +75,7 @@ namespace Bough.App.Presenters
             {
                 return;
             }
-            Request(_screen.SelectedStash);
+            Request(_screen.SelectedStash, false);
         }
 
         private bool IsRequested()
@@ -113,7 +115,7 @@ namespace Bough.App.Presenters
             {
                 return;
             }
-            Request(_screen.SelectedStash);
+            Request(_screen.SelectedStash, false);
         }
 
         private async Task ConsumeAsync()
@@ -129,6 +131,7 @@ namespace Bough.App.Presenters
                     }
                     GitRepository repository = _pendingRepository;
                     GitStashEntry entry = _pendingEntry;
+                    bool loadLargeDiff = _pendingLoadLargeDiff;
                     int requestVersion = _pendingRequestVersion;
                     int version = _version;
                     _pendingEntry = null;
@@ -140,7 +143,7 @@ namespace Bough.App.Presenters
                         {
                             continue;
                         }
-                        GitStashPreview preview = await Task.Run(() => _service.GetPreviewAsync(repository, entry, cancellation.Token), cancellation.Token);
+                        GitStashPreview preview = await Task.Run(() => _service.GetPreviewAsync(repository, entry, loadLargeDiff, cancellation.Token), cancellation.Token);
                         if (IsCurrent(repository, entry, requestVersion, version) == false)
                         {
                             continue;

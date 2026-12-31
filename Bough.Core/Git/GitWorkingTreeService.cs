@@ -16,7 +16,9 @@ namespace Bough.Core.Git
     public class GitWorkingTreeService
     {
         private const long _largeNewFileThreshold = 10 * 1024 * 1024;
-        private const int _maximumPreviewBytes = 2 * 1024 * 1024;
+        // The screen stops while it draws a diff, about one second for each MiB. A longer diff is read only when the user asks for it.
+        internal const int MaximumAutomaticDiffBytes = 2 * 1024 * 1024;
+        private const string _noTextConversionOption = "--no-textconv";
         private static readonly string[] _statusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all" };
         private static readonly string[] _restoreBatchArguments = new string[] { "restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul" };
         private static readonly string[] _stageBatchArguments = new string[] { "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul" };
@@ -211,7 +213,7 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task<GitFilePreview> GetPreviewAsync(GitRepository repository, GitWorktreeFile file, bool staged, CancellationToken cancellationToken = default)
+        public async Task<GitFilePreview> GetPreviewAsync(GitRepository repository, GitWorktreeFile file, bool staged, bool loadLargeDiff = false, CancellationToken cancellationToken = default)
         {
             if (file.IsConflict == true)
             {
@@ -223,8 +225,7 @@ namespace Bough.Core.Git
                 return await ReadUntrackedAsync(repository, file.Path, cancellationToken);
             }
 
-            List<string> arguments = ["diff", "--no-ext-diff", "--no-color"];
-            List<string> numstatArguments = ["diff", "--numstat", "--no-ext-diff", "--no-textconv", "--no-color"];
+            List<string> arguments = ["diff", "--no-ext-diff", "--no-color", _noTextConversionOption];
             bool hunkCandidate = IsHunkFile(file, staged);
             string headCommitHash = null;
             string indexEntry = null;
@@ -236,42 +237,50 @@ namespace Bough.Core.Git
             if (staged == true)
             {
                 arguments.Add("--cached");
-                numstatArguments.Add("--cached");
             }
 
             arguments.Add("--");
-            numstatArguments.Add("--");
             arguments.Add(LiteralPath(file.Path));
-            numstatArguments.Add(LiteralPath(file.Path));
             if (string.IsNullOrEmpty(file.OriginalPath) == false)
             {
                 arguments.Add(LiteralPath(file.OriginalPath));
-                numstatArguments.Add(LiteralPath(file.OriginalPath));
             }
 
-            GitCommandResult numstat = await _runner.RunAsync(repository.RootPath, numstatArguments, false, cancellationToken);
-            bool isBinary = numstat.Output.StartsWith("-\t-\t", StringComparison.Ordinal);
             long size = GetWorkingFileSize(repository, file.Path);
-            if (isBinary == true)
-            {
-                return new GitFilePreview(string.Empty, "WorktreePreviewBinaryChanged", true, size, size);
-            }
             if (hunkCandidate == true)
             {
                 headCommitHash = await ReadCommitHeadAsync(repository, cancellationToken);
                 indexEntry = await ReadHunkIndexEntryAsync(repository, file, cancellationToken);
-                worktreeHash = await ReadHunkWorktreeHashAsync(repository, file.Path, cancellationToken);
             }
 
+            int maximumBytes = MaximumAutomaticDiffBytes;
+            if (loadLargeDiff == true)
+            {
+                maximumBytes = int.MaxValue;
+            }
             byte[] patchBytes;
             try
             {
-                patchBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, _maximumPreviewBytes, cancellationToken);
+                patchBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, maximumBytes, cancellationToken);
+                if (IsBinaryPatch(patchBytes) == true)
+                {
+                    return new GitFilePreview(string.Empty, "WorktreePreviewBinaryChanged", true, size, size);
+                }
+                if (hunkCandidate == false)
+                {
+                    // Text that Git can convert is shown converted. Binary files were left out above, before any conversion.
+                    arguments.Remove(_noTextConversionOption);
+                    patchBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, maximumBytes, cancellationToken);
+                }
             }
             catch (GitOutputLimitException)
             {
-                // Drawing a longer text would stop the screen for seconds.
-                return new GitFilePreview(string.Empty, "WorktreePreviewDiffTooLarge", false, size, _maximumPreviewBytes / (1024 * 1024));
+                return new GitFilePreview(string.Empty, "LargeDiffNotShown", false, size) { IsDiffTooLarge = true };
+            }
+            if (hunkCandidate == true)
+            {
+                // The diff names the content that it compared, so a change before this read is found when lines are staged.
+                worktreeHash = await ReadHunkWorktreeHashAsync(repository, file.Path, cancellationToken);
             }
 
             string diffText;
@@ -372,7 +381,7 @@ namespace Bough.Core.Git
                 throw new GitException("LocalSelectedFileChanged", null, preview.File.Path);
             }
             ValidateSelectedFiles([preview.File], [currentFile], preview.IsStaged);
-            GitFilePreview current = await GetPreviewAsync(repository, currentFile, preview.IsStaged, cancellationToken);
+            GitFilePreview current = await GetPreviewAsync(repository, currentFile, preview.IsStaged, true, cancellationToken);
             if (current.Hunks.Count == 0)
             {
                 throw new GitException("LocalSelectedFileChanged", null, preview.File.Path);
@@ -401,6 +410,22 @@ namespace Bough.Core.Git
                 arguments = _unstageHunkArguments;
             }
             await _runner.RunWithInputAsync(repository.RootPath, arguments, patch, cancellationToken);
+        }
+
+        // Git writes one line instead of hunks for a file that it does not compare as text.
+        private static bool IsBinaryPatch(byte[] patch)
+        {
+            int binaryLine = patch.AsSpan().IndexOf("\nBinary files "u8);
+            if (binaryLine < 0)
+            {
+                return false;
+            }
+            int firstHunk = patch.AsSpan().IndexOf("\n@@ "u8);
+            if (firstHunk < 0)
+            {
+                return true;
+            }
+            return binaryLine < firstHunk;
         }
 
         private static bool IsHunkFile(GitWorktreeFile file, bool staged)

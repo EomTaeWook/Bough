@@ -68,11 +68,16 @@
         <GridSplitter Grid.Row="1" Background="{DynamicResource BoughBrushBorderStrong}" Cursor="SizeNorthSouth"
                       ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Focusable="True" KeyboardIncrement="16"
                       AutomationProperties.Name="{Binding PreviewFilesHeadingText}" />
-        <Grid Grid.Row="2" RowDefinitions="Auto,*">
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto,*">
           <Border Background="{DynamicResource BoughBrushSurface}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,0,1" Padding="12,8">
             <TextBlock Text="{Binding PreviewDiffHeadingText}" FontWeight="SemiBold" />
           </Border>
-          <TextBox Grid.Row="1" Text="{Binding PreviewDiff}" IsReadOnly="True" AcceptsReturn="True"
+          <StackPanel Grid.Row="1" IsVisible="{Binding HasLargeDiff}" Spacing="8" Margin="12,8">
+            <TextBlock Text="{Binding LargeDiffNoticeText}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
+            <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}"
+                    MinHeight="32" HorizontalAlignment="Left" AutomationProperties.Name="{Binding LoadLargeDiffText}" />
+          </StackPanel>
+          <TextBox Grid.Row="2" Text="{Binding PreviewDiff}" IsReadOnly="True" AcceptsReturn="True"
                    FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" TextWrapping="NoWrap"
                    Background="{DynamicResource BoughBrushInset}" Foreground="{DynamicResource BoughBrushText}" BorderThickness="0" Padding="12"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />

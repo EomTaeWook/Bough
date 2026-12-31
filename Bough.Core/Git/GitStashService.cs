@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -91,12 +92,26 @@ namespace Bough.Core.Git
             return Array.AsReadOnly(entries.ToArray());
         }
 
-        public async Task<GitStashPreview> GetPreviewAsync(GitRepository repository, GitStashEntry entry, CancellationToken cancellationToken = default)
+        public async Task<GitStashPreview> GetPreviewAsync(GitRepository repository, GitStashEntry entry, bool loadLargeDiff = false, CancellationToken cancellationToken = default)
         {
             await VerifySelectedAsync(repository, entry, cancellationToken);
             string[] files = await ReadFilesAsync(repository, entry, new string[] { "--include-untracked" }, cancellationToken);
-            GitCommandResult diffResult = await _runner.RunAsync(repository.RootPath, new string[] { "-c", "core.quotepath=false", "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash }, false, cancellationToken);
-            return new GitStashPreview(files, diffResult.Output);
+            string[] arguments = new string[] { "-c", "core.quotepath=false", "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash };
+            int maximumBytes = GitWorkingTreeService.MaximumAutomaticDiffBytes;
+            if (loadLargeDiff == true)
+            {
+                maximumBytes = int.MaxValue;
+            }
+            byte[] diffBytes;
+            try
+            {
+                diffBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, maximumBytes, cancellationToken);
+            }
+            catch (GitOutputLimitException)
+            {
+                return new GitStashPreview(files, string.Empty, true);
+            }
+            return new GitStashPreview(files, Encoding.UTF8.GetString(diffBytes), false);
         }
 
         private async Task<string[]> ReadFilesAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> options, CancellationToken cancellationToken)

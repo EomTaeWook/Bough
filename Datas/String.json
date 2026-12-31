@@ -7747,8 +7747,14 @@
   },
   {
     "Id": 3392,
-    "Name": "WorktreePreviewDiffTooLarge",
-    "Kor": "변경 내용이 {0} MiB를 넘어 미리보기를 표시하지 않습니다. 파일 단위 스테이징과 커밋은 할 수 있습니다.",
-    "Eng": "The changes are larger than {0} MiB, so no preview is shown. You can still stage and commit the whole file."
+    "Name": "LargeDiffNotShown",
+    "Kor": "변경 내용이 커서 자동으로 표시하지 않았습니다. 불러오면 화면에 그리는 동안 창이 멈추고, 아주 큰 변경은 메모리가 부족할 수 있습니다.",
+    "Eng": "These changes are large, so they are not shown automatically. If you load them, the window stops responding while they are drawn, and very large changes can use up the memory."
+  },
+  {
+    "Id": 3393,
+    "Name": "LoadLargeDiff",
+    "Kor": "변경 내용 불러오기",
+    "Eng": "Load Changes"
   }
 ]
