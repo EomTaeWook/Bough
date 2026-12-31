@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.33 정식 릴리스 게시 완료
+
+- 게시일 2026-12-31 (KST)
+- 태그 및 배포 소스 `db4e53458e3ccc50e59684ec463acb04995a3f81`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.33)
+- [Bough-v1.0.33-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.33/Bough-v1.0.33-win-x64.exe) · 104590389바이트 · GitHub digest `sha256:fdf00d1a3a4fd08d8bc942c31792f4b7a58da43ad4a952d967eaefd89b3323ae`
+- [Bough-v1.0.33-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.33/Bough-v1.0.33-osx-arm64.app.zip) · 44854035바이트 · GitHub digest `sha256:c53c58579319f7f561e0a0b0f1c68c568fb202f579341f8d2fcfbf01be21c05d`
+- [Bough-v1.0.33-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.33/Bough-v1.0.33-osx-x64.app.zip) · 46862100바이트 · GitHub digest `sha256:1f6c5066f769f621382899137dc20964791907cce23daa4c818f0a93bd47e2d8`
+
+로컬 변경과 Stash의 변경 내용 미리보기가 화면에 보이는 줄만 그린다. 확인한 PC에서 8 MiB에 가까운 변경을 불러오는 시간이 약 10초에서 1초 아래로 줄었고, 줄을 고르거나 스테이징할 때 창이 약 8초씩 멈추지 않는다. 앱이 쓰는 메모리는 최대 3.5GB에서 약 230MB로 줄었다. 1 MiB에 가까운 변경 내용을 자동으로 표시할 때의 2초쯤 멈춤도 없어졌다. 큰 변경 내용을 불러와도 먼저 떠 있던 다른 작업의 오류는 남는다.
+
+Stash 미리보기의 우클릭 메뉴에는 복사만 있고 키보드로 선택을 옮기는 위치가 일부 다르다. 1 MiB 자동 표시 한도와 8 MiB 상한은 그대로다. 서로 다른 이모지가 천 개 넘게 있으면 표시할 때 1초 가까이 멈출 수 있다. 히스토리와 파일 히스토리의 표시는 바꾸지 않았다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.32 정식 릴리스 게시 완료
 
 - 게시일 2026-12-31 (KST)
