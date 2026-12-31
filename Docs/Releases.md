@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.32 정식 릴리스 게시 완료
+
+- 게시일 2026-12-31 (KST)
+- 태그 및 배포 소스 `844dc393943d4681a312b89c6e767137dd6ffd8e`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.32)
+- [Bough-v1.0.32-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.32/Bough-v1.0.32-win-x64.exe) · 104561717바이트 · GitHub digest `sha256:032f2975050647353504d40d8ac029c34b4ed93a2a13faec16f7e0c732e8f30a`
+- [Bough-v1.0.32-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.32/Bough-v1.0.32-osx-arm64.app.zip) · 44836006바이트 · GitHub digest `sha256:054be3516f70a317661e06ce6e72311a37770d416f2346359694eb1ad6ab164b`
+- [Bough-v1.0.32-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.32/Bough-v1.0.32-osx-x64.app.zip) · 46844254바이트 · GitHub digest `sha256:b6d142779c3d1d94efe6dd3f8847cab0c65d06eec085479348f6eb94956b2b04`
+
+큰 텍스트 파일을 커밋할 때 쓰지 않는 변경 요약을 만들지 않아 시간이 줄었다. 로컬 변경과 Stash에서 1 MiB를 넘는 변경 내용은 자동으로 그리지 않고 안내와 **변경 내용 불러오기** 버튼을 보여 준다. 8MB 새 텍스트를 스테이징할 때 창이 10초 넘게 멈추던 문제가 없어졌다. 불러오지 못하면 오류와 함께 버튼이 다시 나온다. 8 MiB를 넘으면 그리는 데 드는 메모리 때문에 버튼 없이 안내만 보여 주며, 로컬 변경에서는 파일 단위 스테이징·커밋만 할 수 있다. 큰 변경 내용에서 줄을 고르는 시간을 줄였고, 이름만 바꾼 바이너리는 이름 변경으로 표시한다.
+
+1 MiB에 가까운 변경 내용은 자동으로 표시하는 동안 창이 2초쯤 멈출 수 있다. 8 MiB에 가까운 변경 내용은 확인한 PC에서 불러올 때 약 10초, 줄을 고르거나 스테이징할 때마다 약 8초 멈췄고 메모리를 최대 3.5GB 썼다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.31 정식 릴리스 게시 완료
 
 - 게시일 2026-12-31 (KST)
