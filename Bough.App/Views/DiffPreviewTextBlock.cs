@@ -46,6 +46,7 @@ namespace Bough.App.Views
         private const string _lineBreakCharacters = "\r\v\f\u0085\u2028\u2029";
         private readonly Dictionary<int, List<DiffPreviewSegment>> _longLines = [];
         private readonly float[] _characterWidths = new float[char.MaxValue + 1];
+        private readonly Dictionary<int, float> _pairWidths = [];
         private List<DiffPreviewLine> _lines = [];
         private double _textWidth;
         private double _previousNumberWidth;
@@ -73,7 +74,6 @@ namespace Bough.App.Views
 
         public DiffPreviewTextBlock()
         {
-            Array.Fill(_characterWidths, float.NaN);
             ActualThemeVariantChanged += (sender, eventArgs) => InvalidateVisual();
         }
 
@@ -265,12 +265,12 @@ namespace Bough.App.Views
             }
             if (change.Property == FontFamilyProperty)
             {
-                ResetCharacterWidths();
+                MeasureLines();
                 return;
             }
             if (change.Property == FontSizeProperty)
             {
-                ResetCharacterWidths();
+                MeasureLines();
                 return;
             }
             if (change.Property == IsPlainTextProperty)
@@ -370,6 +370,11 @@ namespace Bough.App.Views
             eventArgs.Handled = true;
             Point position = eventArgs.GetPosition(this);
             if (eventArgs.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false)
+            {
+                return;
+            }
+            // Without a line there is nothing to select, and a drag would look for one.
+            if (_lines.Count == 0)
             {
                 return;
             }
@@ -592,19 +597,34 @@ namespace Bough.App.Views
             MeasureLines();
         }
 
-        private void ResetCharacterWidths()
-        {
-            Array.Fill(_characterWidths, float.NaN);
-            MeasureLines();
-        }
-
-        // Adding up the widths of the characters is much faster than a layout of every line.
         private void MeasureLines()
         {
             _longLines.Clear();
-            _textWidth = 0;
+            // The first emoji of the text can load another font, which also changes the ones measured before it.
+            MeasureTextWidth();
+            _textWidth = Math.Ceiling(MeasureTextWidth());
             int previousNumber = 0;
             int currentNumber = 0;
+            foreach (DiffPreviewLine line in _lines)
+            {
+                previousNumber = Math.Max(previousNumber, line.PreviousNumber);
+                currentNumber = Math.Max(currentNumber, line.CurrentNumber);
+            }
+            _previousNumberWidth = 0;
+            if (IsUnifiedDiff == true)
+            {
+                _previousNumberWidth = MeasureNumberWidth(previousNumber);
+            }
+            _currentNumberWidth = MeasureNumberWidth(currentNumber);
+            UpdateScroll();
+        }
+
+        // Adding up the widths of the characters is much faster than a layout of every line.
+        private double MeasureTextWidth()
+        {
+            Array.Fill(_characterWidths, float.NaN);
+            _pairWidths.Clear();
+            double textWidth = 0;
             string text = DiffText;
             foreach (DiffPreviewLine line in _lines)
             {
@@ -613,18 +633,9 @@ namespace Bough.App.Views
                 {
                     width += GetCharacterWidth(text, position);
                 }
-                _textWidth = Math.Max(_textWidth, width);
-                previousNumber = Math.Max(previousNumber, line.PreviousNumber);
-                currentNumber = Math.Max(currentNumber, line.CurrentNumber);
+                textWidth = Math.Max(textWidth, width);
             }
-            _textWidth = Math.Ceiling(_textWidth);
-            _previousNumberWidth = 0;
-            if (IsUnifiedDiff == true)
-            {
-                _previousNumberWidth = MeasureNumberWidth(previousNumber);
-            }
-            _currentNumberWidth = MeasureNumberWidth(currentNumber);
-            UpdateScroll();
+            return textWidth;
         }
 
         private double MeasureNumberWidth(int number)
@@ -641,22 +652,38 @@ namespace Bough.App.Views
             {
                 return width;
             }
-            // The first half of a pair stands for both.
-            if (char.IsLowSurrogate(character) == true)
+            if (char.IsSurrogate(character) == true)
+            {
+                return GetPairWidth(text, position);
+            }
+
+            char measuredCharacter = GetMeasuredCharacter(character);
+            if (measuredCharacter == character)
+            {
+                width = (float)MeasureWidth(character.ToString());
+            }
+            else
+            {
+                width = (float)GetCharacterWidth(measuredCharacter.ToString(), 0);
+            }
+            _characterWidths[character] = width;
+            return width;
+        }
+
+        // Emoji and rare characters take two positions. The first one stands for both.
+        private float GetPairWidth(string text, int position)
+        {
+            if (char.IsSurrogatePair(text, position) == false)
             {
                 return 0;
             }
-            if (char.IsHighSurrogate(character) == true)
+            int codePoint = char.ConvertToUtf32(text, position);
+            if (_pairWidths.TryGetValue(codePoint, out float width) == true)
             {
-                if (position + 1 >= text.Length)
-                {
-                    return 0;
-                }
-                return MeasureWidth(text.Substring(position, 2));
+                return width;
             }
-
-            width = (float)MeasureWidth(GetMeasuredCharacter(character).ToString());
-            _characterWidths[character] = width;
+            width = (float)MeasureWidth(text.Substring(position, 2));
+            _pairWidths.Add(codePoint, width);
             return width;
         }
 
