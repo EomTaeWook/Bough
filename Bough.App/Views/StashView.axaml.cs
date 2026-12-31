@@ -41,6 +41,11 @@ namespace Bough.App.Views
             _previewSource = null;
         }
 
+        private void CopyPreviewClicked(object sender, RoutedEventArgs eventArgs)
+        {
+            PreviewDiffText.Copy();
+        }
+
         private async void ApplyClicked(object sender, RoutedEventArgs eventArgs)
         {
             if (DataContext is not StashViewModel viewModel)

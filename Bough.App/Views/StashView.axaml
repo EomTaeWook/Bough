@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Bough.App.ViewModels"
              xmlns:git="using:Bough.Core.Git.Models"
+             xmlns:views="using:Bough.App.Views"
              x:Class="Bough.App.Views.StashView"
              x:DataType="vm:StashViewModel"
              Background="{DynamicResource BoughBrushCanvas}">
@@ -77,10 +78,20 @@
             <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}" IsVisible="{Binding CanLoadLargeDiff}"
                     MinHeight="32" HorizontalAlignment="Left" AutomationProperties.Name="{Binding LoadLargeDiffText}" />
           </StackPanel>
-          <TextBox Grid.Row="2" Text="{Binding PreviewDiff}" IsReadOnly="True" AcceptsReturn="True"
-                   FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" TextWrapping="NoWrap"
-                   Background="{DynamicResource BoughBrushInset}" Foreground="{DynamicResource BoughBrushText}" BorderThickness="0" Padding="12"
-                   ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+          <ScrollViewer Grid.Row="2" Background="{DynamicResource BoughBrushInset}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+            <views:DiffPreviewTextBlock x:Name="PreviewDiffText" DiffText="{Binding PreviewDiff}" IsPlainText="True" Cursor="IBeam"
+                                        FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="18"
+                                        Foreground="{DynamicResource BoughBrushText}" SelectionBrush="{DynamicResource BoughBrushSelection}"
+                                        SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}" Padding="12"
+                                        AutomationProperties.Name="{Binding PreviewDiffHeadingText}">
+              <views:DiffPreviewTextBlock.ContextMenu>
+                <ContextMenu>
+                  <MenuItem Header="{Binding CopyText}" Click="CopyPreviewClicked" InputGesture="{x:Static TextBox.CopyGesture}"
+                            IsEnabled="{Binding HasSelection, ElementName=PreviewDiffText, x:CompileBindings=False}" />
+                </ContextMenu>
+              </views:DiffPreviewTextBlock.ContextMenu>
+            </views:DiffPreviewTextBlock>
+          </ScrollViewer>
         </Grid>
       </Grid>
 

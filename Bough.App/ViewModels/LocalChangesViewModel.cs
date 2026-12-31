@@ -19,6 +19,8 @@ namespace Bough.App.ViewModels
         private LocalizedText _previewDescriptionLocalization;
         private LocalizedText _statusTextLocalization;
         private LocalizedText _errorTextLocalization;
+        private LocalizedText _previewErrorText;
+        private LocalizedText _errorBeforePreview;
         private void SetLocalizedPreviewDescription(LocalizedText text)
         {
             PreviewDescription = text.GetText(_stringHelper);
@@ -1127,15 +1129,7 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
-            // The message of a failed read ends here. The error of an earlier change stays until it is closed.
-            if (_queuedMutationErrors.TryGetValue(_repository.RootPath, out LocalizedText queuedError) == true)
-            {
-                SetLocalizedErrorText(queuedError);
-            }
-            else
-            {
-                ErrorText = string.Empty;
-            }
+            ClearPreviewError();
             RequestSelectedPreview(true);
         }
 
@@ -1236,10 +1230,37 @@ namespace Bough.App.ViewModels
 
         internal void ApplyPreviewError(Exception exception, bool loadLargeDiff)
         {
-            SetLocalizedErrorText(new LocalizedText(exception));
+            ClearPreviewError();
+            // The error of other work stays above the one of the preview.
+            _errorBeforePreview = _errorTextLocalization;
+            _previewErrorText = LocalizedText.Lines(_errorBeforePreview, new LocalizedText(exception));
+            SetLocalizedErrorText(_previewErrorText);
             SetLocalizedPreviewDescription(new LocalizedText("LocalPreviewFailed"));
             // The button comes back so that the user can try again.
             CanLoadLargeDiff = loadLargeDiff;
+        }
+
+        private void ClearPreviewError()
+        {
+            LocalizedText previewErrorText = _previewErrorText;
+            LocalizedText errorBeforePreview = _errorBeforePreview;
+            _previewErrorText = null;
+            _errorBeforePreview = null;
+            if (previewErrorText == null)
+            {
+                return;
+            }
+            // The user closed the message or other work replaced it.
+            if (ReferenceEquals(previewErrorText, _errorTextLocalization) == false)
+            {
+                return;
+            }
+            if (errorBeforePreview == null)
+            {
+                ErrorText = string.Empty;
+                return;
+            }
+            SetLocalizedErrorText(errorBeforePreview);
         }
 
         private Task StageSelectedAsync()

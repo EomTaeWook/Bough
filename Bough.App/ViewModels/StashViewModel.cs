@@ -20,6 +20,7 @@ namespace Bough.App.ViewModels
         private LocalizedText _statusTextLocalization;
         private LocalizedText _errorTextLocalization;
         private IReadOnlyList<LocalizedText> _mutationErrors = Array.Empty<LocalizedText>();
+        private LocalizedText _previewError;
         private void SetLocalizedStatusText(LocalizedText text)
         {
             StatusText = text.GetText(_stringHelper);
@@ -168,6 +169,8 @@ namespace Bough.App.ViewModels
         public string PreviewFilesHeadingText { get { return _stringHelper.GetString("StashChangedFiles"); } }
 
         public string PreviewDiffHeadingText { get { return _stringHelper.GetString("StashDiffHeading"); } }
+
+        public string CopyText { get { return _stringHelper.GetString("HistoryCopy"); } }
 
         public string LargeDiffNoticeText
         {
@@ -683,15 +686,41 @@ namespace Bough.App.ViewModels
                 return;
             }
             HasLargeDiff = false;
-            ClearErrorBeforeRead();
+            ClearPreviewError();
             _previewPresenter.Request(_selectedStash, true);
         }
 
         internal void ApplyPreviewError(Exception exception, bool loadLargeDiff)
         {
-            ApplyReadError(exception);
+            ClearPreviewError();
+            _previewError = new LocalizedText(exception);
+            // The errors of other work stay above the one of the preview.
+            if (_errorTextLocalization == null)
+            {
+                SetMutationErrors([.. _mutationErrors, _previewError]);
+            }
+            else
+            {
+                SetMutationErrors([_errorTextLocalization, _previewError]);
+            }
             // The button comes back so that the user can try again.
             HasLargeDiff = loadLargeDiff;
+        }
+
+        private void ClearPreviewError()
+        {
+            LocalizedText previewError = _previewError;
+            _previewError = null;
+            if (previewError == null)
+            {
+                return;
+            }
+            // The user closed the message or other work replaced it.
+            if (_mutationErrors.Contains(previewError) == false)
+            {
+                return;
+            }
+            SetMutationErrors(_mutationErrors.Where(error => ReferenceEquals(error, previewError) == false).ToArray());
         }
 
         private void UpdateTargets()

@@ -21,7 +21,7 @@ Bough는 .NET 10·Avalonia 12.1.4 기반 데스크톱 Git 클라이언트다. AX
 | `Bough.App/ViewModels/Models` | 커밋·파일·참조·저장소·계정 목록 항목과 화면 결과 모델. 항목의 속성 변경 알림도 여기 둔다. |
 | `Bough.App/Commands` | `RelayCommand`, `AsyncRelayCommand`, `QueuedAsyncRelayCommand`의 `ICommand` 어댑터와 활성화 알림. |
 | `Bough.App/Interfaces` | `IStashMutationCompletion`, `IConflictStageCompletion`의 화면 간 완료·갱신 계약과 `IApplicationUpdateRestart`의 명시 업데이트 정상 종료 계약. |
-| `Bough.App/Services`, `Threading` | `HistoryGraphBuilder`의 그래프 행 계산과 `UiQueuedOperation`의 UI 스레드 연결. Git 실행·FIFO 큐와 별도 책임이다. |
+| `Bough.App/Services`, `Threading` | `HistoryGraphBuilder`의 그래프 행 계산, `DiffPreviewLineReader`의 diff 줄·번호 읽기와 `UiQueuedOperation`의 UI 스레드 연결. Git 실행·FIFO 큐와 별도 책임이다. |
 | `Bough.App/Composition` | `MainWindowChildren`의 자식 화면 구성과 의존성 연결. |
 | `Bough.App/Persistence` | `RepositoryListStore`·`RepositoryListState`의 최근 저장소 저장·읽기와 `LanguageSettingsStore`의 앱 언어 저장·읽기. |
 | `Bough.App/Views`, `MainWindow`, `ConflictWindow` | AXAML과 입력·모달 창·초점·선택·스크롤·표시 연결. |

@@ -1,41 +1,83 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using Avalonia;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using Avalonia.Utilities;
+using Bough.App.Services;
+using Bough.App.ViewModels.Models;
 
 namespace Bough.App.Views
 {
-    public class DiffPreviewTextBlock : SelectableTextBlock
+    // Draws only the lines on the screen, so the size of the diff does not change the time and the memory for drawing.
+    // It scrolls by itself: the positions of a very long diff are too large to be drawn exactly.
+    public class DiffPreviewTextBlock : Control, ILogicalScrollable
     {
         public static readonly StyledProperty<string> DiffTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(DiffText), string.Empty);
         public static readonly StyledProperty<bool> IsUnifiedDiffProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, bool>(nameof(IsUnifiedDiff));
+        public static readonly StyledProperty<bool> IsPlainTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, bool>(nameof(IsPlainText));
         public static readonly StyledProperty<bool> SelectWholeLinesProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, bool>(nameof(SelectWholeLines));
+        public static readonly StyledProperty<bool> HasSelectionProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, bool>(nameof(HasSelection));
         public static readonly StyledProperty<bool> HasSelectedChangeLinesProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, bool>(nameof(HasSelectedChangeLines));
-        public static readonly StyledProperty<string> PreviousLineNumbersTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(PreviousLineNumbersText), string.Empty);
-        public static readonly StyledProperty<string> CurrentLineNumbersTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(CurrentLineNumbersText), string.Empty);
+        public static readonly StyledProperty<double> LineHeightProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, double>(nameof(LineHeight), 22);
+        public static readonly StyledProperty<Thickness> PaddingProperty = Decorator.PaddingProperty.AddOwner<DiffPreviewTextBlock>();
+        public static readonly StyledProperty<FontFamily> FontFamilyProperty = TextElement.FontFamilyProperty.AddOwner<DiffPreviewTextBlock>();
+        public static readonly StyledProperty<double> FontSizeProperty = TextElement.FontSizeProperty.AddOwner<DiffPreviewTextBlock>();
+        public static readonly StyledProperty<IBrush> ForegroundProperty = TextElement.ForegroundProperty.AddOwner<DiffPreviewTextBlock>();
+        public static readonly StyledProperty<IBrush> SelectionBrushProperty = SelectableTextBlock.SelectionBrushProperty.AddOwner<DiffPreviewTextBlock>();
+        public static readonly StyledProperty<IBrush> SelectionForegroundBrushProperty = SelectableTextBlock.SelectionForegroundBrushProperty.AddOwner<DiffPreviewTextBlock>();
 
-        // Drawing a selection reads the rest of a run again for every line in it, so a long run would stop the screen for minutes.
-        private const int _maximumRunLength = 2048;
-        private readonly List<int> _lineStarts = [];
-        private readonly List<int> _lineEnds = [];
-        private readonly List<int> _rawLineStarts = [];
+        private const int _maximumSegmentLength = 1024;
+        private const double _minimumNumberWidth = 34;
+        private const double _numberPadding = 5;
+        private const double _clickTolerance = 3;
+        private const double _scrollStep = 50;
+        // These characters would start another line inside one line of the diff.
+        private const string _lineBreakCharacters = "\r\v\f\u0085\u2028\u2029";
+        private readonly Dictionary<int, List<DiffPreviewSegment>> _longLines = [];
+        private readonly float[] _characterWidths = new float[char.MaxValue + 1];
+        private List<DiffPreviewLine> _lines = [];
+        private double _textWidth;
+        private double _previousNumberWidth;
+        private double _currentNumberWidth;
+        private Size _viewport;
+        private Vector _offset;
+        // The selection runs from the anchor to the active position, which follows the pointer or the keys.
+        private int _anchorPosition;
+        private int _activePosition;
+        private int _anchorLineIndex = -1;
+        private int _anchorWordStart = -1;
+        private int _anchorWordEnd = -1;
+        private double _verticalMoveLeft = double.NaN;
         private Point _pointerPressPosition;
         private bool _pointerPressed;
+        private bool _pointerMoved;
         private bool _pointerExtendSelection;
-        private bool _selectionByUser;
-        private bool _updatingSelection;
-        private int _anchorLineIndex = -1;
-        private int _selectedLineIndex = -1;
+
+        static DiffPreviewTextBlock()
+        {
+            FocusableProperty.OverrideDefaultValue<DiffPreviewTextBlock>(true);
+            ClipToBoundsProperty.OverrideDefaultValue<DiffPreviewTextBlock>(true);
+            AffectsRender<DiffPreviewTextBlock>(ForegroundProperty, SelectionBrushProperty, SelectionForegroundBrushProperty);
+        }
 
         public DiffPreviewTextBlock()
         {
-            ActualThemeVariantChanged += (sender, eventArgs) => UpdateInlines();
+            Array.Fill(_characterWidths, float.NaN);
+            ActualThemeVariantChanged += (sender, eventArgs) => InvalidateVisual();
         }
+
+        public event EventHandler ScrollInvalidated;
 
         public string DiffText
         {
@@ -49,10 +91,23 @@ namespace Bough.App.Views
             set { SetValue(IsUnifiedDiffProperty, value); }
         }
 
+        // Without line numbers. The pointer and the keys select characters as in a text box, not lines.
+        public bool IsPlainText
+        {
+            get { return GetValue(IsPlainTextProperty); }
+            set { SetValue(IsPlainTextProperty, value); }
+        }
+
         public bool SelectWholeLines
         {
             get { return GetValue(SelectWholeLinesProperty); }
             set { SetValue(SelectWholeLinesProperty, value); }
+        }
+
+        public bool HasSelection
+        {
+            get { return GetValue(HasSelectionProperty); }
+            private set { SetValue(HasSelectionProperty, value); }
         }
 
         public bool HasSelectedChangeLines
@@ -61,16 +116,133 @@ namespace Bough.App.Views
             private set { SetValue(HasSelectedChangeLinesProperty, value); }
         }
 
-        public string PreviousLineNumbersText
+        public double LineHeight
         {
-            get { return GetValue(PreviousLineNumbersTextProperty); }
-            private set { SetValue(PreviousLineNumbersTextProperty, value); }
+            get { return GetValue(LineHeightProperty); }
+            set { SetValue(LineHeightProperty, value); }
         }
 
-        public string CurrentLineNumbersText
+        public Thickness Padding
         {
-            get { return GetValue(CurrentLineNumbersTextProperty); }
-            private set { SetValue(CurrentLineNumbersTextProperty, value); }
+            get { return GetValue(PaddingProperty); }
+            set { SetValue(PaddingProperty, value); }
+        }
+
+        public FontFamily FontFamily
+        {
+            get { return GetValue(FontFamilyProperty); }
+            set { SetValue(FontFamilyProperty, value); }
+        }
+
+        public double FontSize
+        {
+            get { return GetValue(FontSizeProperty); }
+            set { SetValue(FontSizeProperty, value); }
+        }
+
+        public IBrush Foreground
+        {
+            get { return GetValue(ForegroundProperty); }
+            set { SetValue(ForegroundProperty, value); }
+        }
+
+        public IBrush SelectionBrush
+        {
+            get { return GetValue(SelectionBrushProperty); }
+            set { SetValue(SelectionBrushProperty, value); }
+        }
+
+        public IBrush SelectionForegroundBrush
+        {
+            get { return GetValue(SelectionForegroundBrushProperty); }
+            set { SetValue(SelectionForegroundBrushProperty, value); }
+        }
+
+        public bool CanHorizontallyScroll { get; set; }
+
+        public bool CanVerticallyScroll { get; set; }
+
+        public bool IsLogicalScrollEnabled { get { return true; } }
+
+        public Size ScrollSize { get { return new Size(_scrollStep, _scrollStep); } }
+
+        public Size PageScrollSize { get { return _viewport; } }
+
+        public Size Viewport { get { return _viewport; } }
+
+        public Size Extent
+        {
+            get
+            {
+                if (_lines.Count == 0)
+                {
+                    return default;
+                }
+                return new Size(NumberWidth + Padding.Left + _textWidth + Padding.Right, Padding.Top + _lines.Count * LineHeight + Padding.Bottom);
+            }
+        }
+
+        public Vector Offset
+        {
+            get { return _offset; }
+            set
+            {
+                Vector offset = CoerceOffset(value);
+                if (offset == _offset)
+                {
+                    return;
+                }
+                _offset = offset;
+                InvalidateVisual();
+                RaiseScrollInvalidated(EventArgs.Empty);
+            }
+        }
+
+        // The numbers stay on the left while the text scrolls sideways.
+        private double NumberWidth
+        {
+            get
+            {
+                if (IsPlainText == true)
+                {
+                    return 0;
+                }
+                return _previousNumberWidth + _currentNumberWidth + 1;
+            }
+        }
+
+        private int SelectionStart { get { return Math.Min(_anchorPosition, _activePosition); } }
+
+        private int SelectionEnd { get { return Math.Max(_anchorPosition, _activePosition); } }
+
+        public void RaiseScrollInvalidated(EventArgs eventArgs)
+        {
+            ScrollInvalidated?.Invoke(this, eventArgs);
+        }
+
+        // The whole control is always on the screen. The lines are brought into view by the offset.
+        public bool BringIntoView(Control target, Rect targetRect)
+        {
+            return false;
+        }
+
+        public Control GetControlInDirection(NavigationDirection direction, Control from)
+        {
+            return null;
+        }
+
+        public string GetShownText()
+        {
+            if (_lines.Count == 0)
+            {
+                return string.Empty;
+            }
+            return GetText(0, DiffText.Length);
+        }
+
+        protected override AutomationPeer OnCreateAutomationPeer()
+        {
+            return new DiffPreviewAutomationPeer(this);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -78,204 +250,304 @@ namespace Bough.App.Views
             base.OnPropertyChanged(change);
             if (change.Property == DiffTextProperty)
             {
-                ResetLineSelection();
-                UpdateInlines();
+                ReadLines();
                 return;
             }
             if (change.Property == IsUnifiedDiffProperty)
             {
-                ResetLineSelection();
-                UpdateInlines();
+                ReadLines();
                 return;
             }
             if (change.Property == SelectWholeLinesProperty)
             {
-                // The text stays the same. Building it again would also lay out every line again.
-                ResetLineSelection();
+                ResetSelection();
                 return;
             }
-            if (change.Property == SelectionStartProperty)
+            if (change.Property == FontFamilyProperty)
             {
-                UpdateSelectedChangeLines();
+                ResetCharacterWidths();
                 return;
             }
-            if (change.Property == SelectionEndProperty)
+            if (change.Property == FontSizeProperty)
             {
-                UpdateSelectedChangeLines();
+                ResetCharacterWidths();
+                return;
+            }
+            if (change.Property == IsPlainTextProperty)
+            {
+                UpdateScroll();
+                return;
+            }
+            if (change.Property == LineHeightProperty)
+            {
+                UpdateScroll();
+                return;
+            }
+            if (change.Property == PaddingProperty)
+            {
+                UpdateScroll();
             }
         }
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs eventArgs)
         {
             base.OnAttachedToVisualTree(eventArgs);
-            UpdateInlines();
+            MeasureLines();
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            if (_viewport != finalSize)
+            {
+                _viewport = finalSize;
+                UpdateScroll();
+            }
+            return finalSize;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            // An empty place has to take the pointer too.
+            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+
+            double scale = LayoutHelper.GetLayoutScale(this);
+            double numberWidth = NumberWidth;
+            int firstLine = Math.Max(0, GetLineIndexAt(0));
+            int lastLine = Math.Min(_lines.Count - 1, GetLineIndexAt(_viewport.Height));
+            using (context.PushClip(new Rect(numberWidth, 0, Math.Max(0, _viewport.Width - numberWidth), _viewport.Height)))
+            {
+                for (int index = firstLine; index <= lastLine; index++)
+                {
+                    DrawLine(context, index, GetLineTop(index, scale), GetLineTop(index + 1, scale));
+                }
+                DrawCaret(context, scale);
+            }
+            if (IsPlainText == true)
+            {
+                return;
+            }
+
+            double borderLeft = LayoutHelper.RoundLayoutValue(numberWidth - 1, scale);
+            context.FillRectangle(GetResourceBrush("BoughBrushRaised"), new Rect(0, 0, borderLeft, _viewport.Height));
+            context.FillRectangle(GetResourceBrush("BoughBrushBorder"), new Rect(borderLeft, 0, LayoutHelper.RoundLayoutValue(1, scale), _viewport.Height));
+            IBrush numberBrush = GetResourceBrush("BoughBrushTextSubtle");
+            for (int index = firstLine; index <= lastLine; index++)
+            {
+                double top = GetLineTop(index, scale);
+                DrawNumber(context, _lines[index].PreviousNumber, _previousNumberWidth, top, numberBrush);
+                DrawNumber(context, _lines[index].CurrentNumber, _previousNumberWidth + _currentNumberWidth, top, numberBrush);
+            }
+        }
+
+        protected override void OnGotFocus(FocusChangedEventArgs eventArgs)
+        {
+            base.OnGotFocus(eventArgs);
+            InvalidateVisual();
         }
 
         protected override void OnLostFocus(FocusChangedEventArgs eventArgs)
         {
-            if (SelectWholeLines == false)
+            base.OnLostFocus(eventArgs);
+            InvalidateVisual();
+            // The button for the selected lines takes the focus.
+            if (SelectWholeLines == true)
             {
-                base.OnLostFocus(eventArgs);
                 return;
             }
-
-            int selectionStart = SelectionStart;
-            int selectionEnd = SelectionEnd;
-            _updatingSelection = true;
-            try
+            if (ContextMenu != null)
             {
-                base.OnLostFocus(eventArgs);
-                if (_selectionByUser == true)
+                if (ContextMenu.IsOpen == true)
                 {
-                    if (selectionStart != selectionEnd)
-                    {
-                        SelectionStart = selectionStart;
-                        SelectionEnd = selectionEnd;
-                    }
+                    return;
                 }
             }
-            finally
-            {
-                _updatingSelection = false;
-                UpdateSelectedChangeLines();
-            }
+            SetSelection(_activePosition, _activePosition);
         }
 
         protected override void OnPointerPressed(PointerPressedEventArgs eventArgs)
         {
             base.OnPointerPressed(eventArgs);
+            eventArgs.Handled = true;
+            Point position = eventArgs.GetPosition(this);
             if (eventArgs.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false)
             {
                 return;
             }
 
-            _selectedLineIndex = -1;
-            _pointerPressPosition = eventArgs.GetPosition(this);
-            _pointerExtendSelection = (eventArgs.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift;
+            bool extendSelection = (eventArgs.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift;
+            if (position.X < NumberWidth)
+            {
+                SelectLine(GetLineIndexAt(position.Y), extendSelection);
+                return;
+            }
+
+            _pointerPressPosition = position;
             _pointerPressed = true;
+            _pointerMoved = false;
+            _pointerExtendSelection = extendSelection;
+            eventArgs.Pointer.Capture(this);
+            if (IsPlainText == true)
+            {
+                SelectPlainText(GetTextPosition(position), eventArgs.ClickCount, extendSelection);
+                return;
+            }
+            if (extendSelection == true)
+            {
+                return;
+            }
+            int textPosition = GetTextPosition(position);
+            SetSelection(textPosition, textPosition);
+        }
+
+        protected override void OnPointerMoved(PointerEventArgs eventArgs)
+        {
+            base.OnPointerMoved(eventArgs);
+            if (_pointerPressed == false)
+            {
+                return;
+            }
+
+            Point position = eventArgs.GetPosition(this);
+            if (_pointerMoved == false)
+            {
+                if (IsNearPress(position) == true)
+                {
+                    return;
+                }
+                _pointerMoved = true;
+            }
+
+            int textPosition = GetTextPosition(position);
+            SelectTo(textPosition);
+            if (new Rect(NumberWidth, 0, Math.Max(0, _viewport.Width - NumberWidth), _viewport.Height).Contains(position) == false)
+            {
+                ShowPosition(textPosition);
+            }
         }
 
         protected override void OnPointerReleased(PointerReleasedEventArgs eventArgs)
         {
             base.OnPointerReleased(eventArgs);
+            Point position = eventArgs.GetPosition(this);
+            if (eventArgs.InitialPressMouseButton == MouseButton.Right)
+            {
+                CollapseSelectionOutside(GetTextPosition(position));
+                return;
+            }
             if (_pointerPressed == false)
             {
                 return;
             }
 
             _pointerPressed = false;
-            Point releasedPosition = eventArgs.GetPosition(this);
-            if (Math.Abs(releasedPosition.X - _pointerPressPosition.X) > 3)
+            eventArgs.Pointer.Capture(null);
+            if (IsPlainText == true)
             {
-                _anchorLineIndex = -1;
-                _selectionByUser = SelectionStart != SelectionEnd;
-                NormalizeLineSelection();
                 return;
             }
-            if (Math.Abs(releasedPosition.Y - _pointerPressPosition.Y) > 3)
+            if (_pointerExtendSelection == true)
             {
-                _anchorLineIndex = -1;
-                _selectionByUser = SelectionStart != SelectionEnd;
-                NormalizeLineSelection();
+                SelectLine(GetLineIndexAt(position.Y), true);
                 return;
             }
+            if (_pointerMoved == true)
+            {
+                _anchorLineIndex = -1;
+                ExtendSelectionToWholeLines();
+                return;
+            }
+            SelectLine(GetLineIndexAt(position.Y), false);
+        }
 
-            SelectLineAt(releasedPosition.Y, _pointerExtendSelection);
+        protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs eventArgs)
+        {
+            base.OnPointerCaptureLost(eventArgs);
+            _pointerPressed = false;
         }
 
         protected override void OnKeyDown(KeyEventArgs eventArgs)
         {
             base.OnKeyDown(eventArgs);
-            if (SelectionStart != SelectionEnd)
+            if (eventArgs.Handled == true)
             {
-                _selectionByUser = true;
+                return;
             }
-            UpdateSelectedChangeLines();
+            PlatformHotkeyConfiguration keymap = Application.Current?.PlatformSettings?.HotkeyConfiguration;
+            if (keymap == null)
+            {
+                return;
+            }
+            if (Matches(keymap.Copy, eventArgs) == true)
+            {
+                Copy();
+                eventArgs.Handled = true;
+                return;
+            }
+            if (Matches(keymap.SelectAll, eventArgs) == true)
+            {
+                SelectAll();
+                eventArgs.Handled = true;
+                return;
+            }
+            if (IsPlainText == false)
+            {
+                return;
+            }
+            eventArgs.Handled = MoveByKey(keymap, eventArgs);
         }
 
-        public void SelectLineAt(double position, bool extendSelection)
+        public void SelectAll()
         {
-            if (LineHeight <= 0)
+            _anchorLineIndex = -1;
+            if (_lines.Count == 0)
             {
                 return;
             }
+            SetSelection(_lines[0].Start, _lines[_lines.Count - 1].NextStart);
+        }
 
-            int index = (int)Math.Floor(position / LineHeight);
-            if (index < 0)
+        public async void Copy()
+        {
+            if (HasSelection == false)
             {
                 return;
             }
-            if (index >= _lineStarts.Count)
+            string text = GetText(SelectionStart, SelectionEnd);
+            IClipboard clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard == null)
             {
                 return;
             }
-            if (_lineStarts[index] < 0)
+            try
             {
-                ResetLineSelection();
-                return;
+                await clipboard.SetTextAsync(text);
             }
+            catch (Exception)
+            {
+                // Another program can keep the clipboard. The text stays selected, so the user can copy again.
+            }
+        }
 
+        public void SelectLine(int lineIndex, bool extendSelection)
+        {
+            if (lineIndex < 0)
+            {
+                return;
+            }
+            if (lineIndex >= _lines.Count)
+            {
+                return;
+            }
             if (extendSelection == false)
             {
-                _anchorLineIndex = index;
+                _anchorLineIndex = lineIndex;
             }
             if (_anchorLineIndex < 0)
             {
-                _anchorLineIndex = index;
+                _anchorLineIndex = lineIndex;
             }
-            if (_anchorLineIndex >= _lineStarts.Count)
-            {
-                _anchorLineIndex = index;
-            }
-
-            _selectedLineIndex = index;
-            _selectionByUser = true;
-            SelectLineRange();
+            SetSelection(_lines[Math.Min(_anchorLineIndex, lineIndex)].Start, _lines[Math.Max(_anchorLineIndex, lineIndex)].NextStart);
             Focus();
-        }
-
-        private void ResetLineSelection()
-        {
-            _anchorLineIndex = -1;
-            _selectedLineIndex = -1;
-            _selectionByUser = false;
-            _pointerPressed = false;
-            _pointerExtendSelection = false;
-            SelectionStart = 0;
-            SelectionEnd = 0;
-            HasSelectedChangeLines = false;
-        }
-
-        private void SelectLineRange()
-        {
-            int firstLine = Math.Min(_anchorLineIndex, _selectedLineIndex);
-            int lastLine = Math.Max(_anchorLineIndex, _selectedLineIndex);
-            SelectionStart = _lineStarts[firstLine];
-            SelectionEnd = _lineEnds[lastLine];
-        }
-
-        private void NormalizeLineSelection()
-        {
-            if (SelectWholeLines == false)
-            {
-                return;
-            }
-            if (TryGetSelectedLineRange(out int firstLine, out int lastLine) == false)
-            {
-                UpdateSelectedChangeLines();
-                return;
-            }
-
-            _anchorLineIndex = firstLine;
-            _selectedLineIndex = lastLine;
-            if (SelectionStart > SelectionEnd)
-            {
-                _anchorLineIndex = lastLine;
-                _selectedLineIndex = firstLine;
-            }
-            _selectionByUser = true;
-            SelectLineRange();
-            UpdateSelectedChangeLines();
         }
 
         public IReadOnlyList<int> GetSelectedChangeOffsets()
@@ -288,7 +560,7 @@ namespace Bough.App.Views
             {
                 return Array.Empty<int>();
             }
-            if (TryGetSelectedLineRange(out int firstLine, out int lastLine) == false)
+            if (TryGetSelectedLines(out int firstLine, out int lastLine) == false)
             {
                 return Array.Empty<int>();
             }
@@ -296,450 +568,334 @@ namespace Bough.App.Views
             List<int> offsets = [];
             for (int index = firstLine; index <= lastLine; index++)
             {
-                int rawStart = _rawLineStarts[index];
-                if (rawStart < 0)
+                if (IsChangeLine(index) == true)
                 {
-                    continue;
-                }
-                char kind = DiffText[rawStart];
-                if (kind == '+')
-                {
-                    offsets.Add(rawStart);
-                    continue;
-                }
-                if (kind == '-')
-                {
-                    offsets.Add(rawStart);
+                    offsets.Add(_lines[index].Start);
                 }
             }
             return offsets.AsReadOnly();
         }
 
-        private void UpdateSelectedChangeLines()
+        private void ReadLines()
         {
-            if (_updatingSelection == true)
-            {
-                return;
-            }
-            if (SelectWholeLines == false)
-            {
-                HasSelectedChangeLines = false;
-                return;
-            }
-            if (IsUnifiedDiff == false)
-            {
-                HasSelectedChangeLines = false;
-                return;
-            }
-            if (TryGetSelectedLineRange(out int firstLine, out int lastLine) == false)
-            {
-                HasSelectedChangeLines = false;
-                return;
-            }
-
-            for (int index = firstLine; index <= lastLine; index++)
-            {
-                int rawStart = _rawLineStarts[index];
-                if (rawStart < 0)
-                {
-                    continue;
-                }
-                char kind = DiffText[rawStart];
-                if (kind == '+')
-                {
-                    HasSelectedChangeLines = true;
-                    return;
-                }
-                if (kind == '-')
-                {
-                    HasSelectedChangeLines = true;
-                    return;
-                }
-            }
-            HasSelectedChangeLines = false;
-        }
-
-        private bool TryGetSelectedLineRange(out int firstLine, out int lastLine)
-        {
-            firstLine = 0;
-            lastLine = -1;
-            int start = Math.Min(SelectionStart, SelectionEnd);
-            int end = Math.Max(SelectionStart, SelectionEnd);
-            if (start == end)
-            {
-                return false;
-            }
-
-            int lower = 0;
-            int upper = _lineEnds.Count;
-            while (lower < upper)
-            {
-                int middle = lower + (upper - lower) / 2;
-                if (_lineEnds[middle] <= start)
-                {
-                    lower = middle + 1;
-                }
-                else
-                {
-                    upper = middle;
-                }
-            }
-            firstLine = lower;
-            upper = _lineStarts.Count;
-            while (lower < upper)
-            {
-                int middle = lower + (upper - lower) / 2;
-                if (_lineStarts[middle] < end)
-                {
-                    lower = middle + 1;
-                }
-                else
-                {
-                    upper = middle;
-                }
-            }
-            lastLine = lower - 1;
-            return firstLine <= lastLine;
-        }
-
-        public bool TryGetSelectedCodeLine(out string codeText)
-        {
-            codeText = string.Empty;
-            if (_selectedLineIndex < 0)
-            {
-                return false;
-            }
-            if (_selectedLineIndex >= _lineStarts.Count)
-            {
-                return false;
-            }
-            if (_lineStarts[_selectedLineIndex] < 0)
-            {
-                return false;
-            }
-            if (SelectionStart != _lineStarts[_selectedLineIndex])
-            {
-                return false;
-            }
-            if (SelectionEnd != _lineEnds[_selectedLineIndex])
-            {
-                return false;
-            }
-
-            string selectedLine = SelectedText;
-            if (selectedLine == null)
-            {
-                return false;
-            }
-            if (selectedLine.EndsWith("\n", StringComparison.Ordinal))
-            {
-                selectedLine = selectedLine.Substring(0, selectedLine.Length - 1);
-            }
-            if (selectedLine.EndsWith("\r", StringComparison.Ordinal))
-            {
-                selectedLine = selectedLine.Substring(0, selectedLine.Length - 1);
-            }
-            if (IsUnifiedDiff)
-            {
-                if (selectedLine.Length == 0)
-                {
-                    return false;
-                }
-                selectedLine = selectedLine.Substring(1);
-            }
-
-            codeText = selectedLine;
-            return true;
-        }
-
-        private void UpdateInlines()
-        {
-            int selectionStart = SelectionStart;
-            int selectionEnd = SelectionEnd;
-            bool restoreLineSelection = IsSelectedLineRange(selectionStart, selectionEnd);
-            InlineCollection inlines = [];
-            _lineStarts.Clear();
-            _lineEnds.Clear();
-            _rawLineStarts.Clear();
             string text = DiffText;
             if (string.IsNullOrEmpty(text) == true)
             {
-                PreviousLineNumbersText = string.Empty;
-                CurrentLineNumbersText = string.Empty;
-                Inlines = inlines;
-                RestoreSelection(selectionStart, selectionEnd, restoreLineSelection);
-                UpdateSelectedChangeLines();
-                return;
+                _lines = [];
+            }
+            else
+            {
+                _lines = DiffPreviewLineReader.Read(text, IsUnifiedDiff);
+            }
+            _offset = default;
+            ResetSelection();
+            MeasureLines();
+        }
+
+        private void ResetCharacterWidths()
+        {
+            Array.Fill(_characterWidths, float.NaN);
+            MeasureLines();
+        }
+
+        // Adding up the widths of the characters is much faster than a layout of every line.
+        private void MeasureLines()
+        {
+            _longLines.Clear();
+            _textWidth = 0;
+            int previousNumber = 0;
+            int currentNumber = 0;
+            string text = DiffText;
+            foreach (DiffPreviewLine line in _lines)
+            {
+                double width = 0;
+                for (int position = line.Start; position < line.End; position++)
+                {
+                    width += GetCharacterWidth(text, position);
+                }
+                _textWidth = Math.Max(_textWidth, width);
+                previousNumber = Math.Max(previousNumber, line.PreviousNumber);
+                currentNumber = Math.Max(currentNumber, line.CurrentNumber);
+            }
+            _textWidth = Math.Ceiling(_textWidth);
+            _previousNumberWidth = 0;
+            if (IsUnifiedDiff == true)
+            {
+                _previousNumberWidth = MeasureNumberWidth(previousNumber);
+            }
+            _currentNumberWidth = MeasureNumberWidth(currentNumber);
+            UpdateScroll();
+        }
+
+        private double MeasureNumberWidth(int number)
+        {
+            double width = number.ToString(CultureInfo.InvariantCulture).Length * GetCharacterWidth("0", 0);
+            return Math.Ceiling(Math.Max(_minimumNumberWidth, width + 2 * _numberPadding));
+        }
+
+        private double GetCharacterWidth(string text, int position)
+        {
+            char character = text[position];
+            float width = _characterWidths[character];
+            if (float.IsNaN(width) == false)
+            {
+                return width;
+            }
+            // The first half of a pair stands for both.
+            if (char.IsLowSurrogate(character) == true)
+            {
+                return 0;
+            }
+            if (char.IsHighSurrogate(character) == true)
+            {
+                if (position + 1 >= text.Length)
+                {
+                    return 0;
+                }
+                return MeasureWidth(text.Substring(position, 2));
             }
 
-            if (IsUnifiedDiff == false)
-            {
-                StringBuilder untrackedNumbers = new();
-                int lineNumber = 1;
-                int untrackedPosition = 0;
-                int runStart = 0;
-                while (untrackedPosition < text.Length)
-                {
-                    int lineEnd = text.IndexOf('\n', untrackedPosition);
-                    if (lineEnd < 0)
-                    {
-                        lineEnd = text.Length;
-                    }
-                    int nextPosition = lineEnd;
-                    if (nextPosition < text.Length)
-                    {
-                        nextPosition++;
-                    }
+            width = (float)MeasureWidth(GetMeasuredCharacter(character).ToString());
+            _characterWidths[character] = width;
+            return width;
+        }
 
-                    _lineStarts.Add(untrackedPosition);
-                    _lineEnds.Add(nextPosition);
-                    _rawLineStarts.Add(-1);
-                    AppendLineNumber(untrackedNumbers, lineNumber, lineEnd < text.Length);
-                    lineNumber++;
-                    untrackedPosition = nextPosition;
-                    if (untrackedPosition - runStart >= _maximumRunLength)
-                    {
-                        inlines.Add(new Run(text.Substring(runStart, untrackedPosition - runStart)));
-                        runStart = untrackedPosition;
-                    }
-                }
-                PreviousLineNumbersText = string.Empty;
-                CurrentLineNumbersText = untrackedNumbers.ToString();
-                if (runStart < text.Length)
-                {
-                    inlines.Add(new Run(text.Substring(runStart)));
-                }
-                Inlines = inlines;
-                RestoreSelection(selectionStart, selectionEnd, restoreLineSelection);
-                UpdateSelectedChangeLines();
-                return;
+        // The syllables and the ideographs of a font have one width, and there are too many to measure each.
+        private static char GetMeasuredCharacter(char character)
+        {
+            if (character >= '\uAC00' && character <= '\uD7A3')
+            {
+                return '\uAC00';
+            }
+            if (character >= '\u3400' && character <= '\u9FFF')
+            {
+                return '\u4E00';
+            }
+            if (_lineBreakCharacters.Contains(character) == true)
+            {
+                return ' ';
+            }
+            return character;
+        }
+
+        private double MeasureWidth(string text)
+        {
+            using TextLayout layout = new(text, new Typeface(FontFamily), FontSize);
+            return layout.WidthIncludingTrailingWhitespace;
+        }
+
+        private Vector CoerceOffset(Vector offset)
+        {
+            Size extent = Extent;
+            double largestX = Math.Max(0, extent.Width - _viewport.Width);
+            double largestY = Math.Max(0, extent.Height - _viewport.Height);
+            return new Vector(Math.Clamp(offset.X, 0, largestX), Math.Clamp(offset.Y, 0, largestY));
+        }
+
+        private void UpdateScroll()
+        {
+            _offset = CoerceOffset(_offset);
+            InvalidateVisual();
+            RaiseScrollInvalidated(EventArgs.Empty);
+        }
+
+        // Rounded to the pixels of the screen, so that the text stays sharp and the selection has no gaps.
+        private double GetLineTop(int lineIndex, double scale)
+        {
+            return LayoutHelper.RoundLayoutValue(Padding.Top + lineIndex * LineHeight - _offset.Y, scale);
+        }
+
+        private List<DiffPreviewSegment> GetSegments(int lineIndex)
+        {
+            DiffPreviewLine line = _lines[lineIndex];
+            if (line.End - line.Start <= _maximumSegmentLength)
+            {
+                return [new DiffPreviewSegment(line.Start, line.End, 0)];
+            }
+            if (_longLines.TryGetValue(lineIndex, out List<DiffPreviewSegment> segments) == true)
+            {
+                return segments;
             }
 
-            IBrush contextBrush = GetResourceBrush("BoughBrushText");
-            IBrush addedBrush = GetResourceBrush("BoughBrushDiffAdded");
-            IBrush removedBrush = GetResourceBrush("BoughBrushDiffRemoved");
-            StringBuilder segment = new();
-            StringBuilder previousNumbers = new();
-            StringBuilder currentNumbers = new();
-            IBrush segmentBrush = null;
-            bool inHunk = false;
-            int position = 0;
-            int displayPosition = 0;
-            int previousLine = 0;
-            int currentLine = 0;
-            while (position < text.Length)
+            segments = [];
+            string text = DiffText;
+            int start = line.Start;
+            double startLeft = 0;
+            double left = 0;
+            for (int position = line.Start; position < line.End; position++)
             {
-                int lineEnd = text.IndexOf('\n', position);
-                if (lineEnd < 0)
+                if (position - start >= _maximumSegmentLength)
                 {
-                    lineEnd = text.Length;
-                }
-                int nextPosition = lineEnd;
-                if (nextPosition < text.Length)
-                {
-                    nextPosition++;
-                }
-
-                int lineLength = lineEnd - position;
-                if (lineLength >= 11)
-                {
-                    if (string.CompareOrdinal(text, position, "diff --git ", 0, 11) == 0)
+                    if (CanSplitBefore(text[position]) == true)
                     {
-                        inHunk = false;
-                        position = nextPosition;
+                        segments.Add(new DiffPreviewSegment(start, position, startLeft));
+                        start = position;
+                        startLeft = left;
+                    }
+                }
+                left += GetCharacterWidth(text, position);
+            }
+            segments.Add(new DiffPreviewSegment(start, line.End, startLeft));
+            _longLines.Add(lineIndex, segments);
+            return segments;
+        }
+
+        // A mark that belongs to the character before it stays with that character.
+        private static bool CanSplitBefore(char character)
+        {
+            switch (CharUnicodeInfo.GetUnicodeCategory(character))
+            {
+                case UnicodeCategory.Surrogate:
+                    return char.IsHighSurrogate(character);
+                case UnicodeCategory.NonSpacingMark:
+                case UnicodeCategory.SpacingCombiningMark:
+                case UnicodeCategory.EnclosingMark:
+                case UnicodeCategory.Format:
+                    return false;
+                default:
+                    return true;
+            }
+        }
+
+        private TextLayout CreateLayout(DiffPreviewSegment segment, IBrush brush)
+        {
+            Typeface typeface = new(FontFamily);
+            List<ValueSpan<TextRunProperties>> selected = null;
+            int start = Math.Max(SelectionStart, segment.Start);
+            int end = Math.Min(SelectionEnd, segment.End);
+            if (start < end)
+            {
+                if (SelectionForegroundBrush != null)
+                {
+                    selected = [new ValueSpan<TextRunProperties>(start - segment.Start, end - start, new GenericTextRunProperties(typeface, FontSize, null, SelectionForegroundBrush))];
+                }
+            }
+            return new TextLayout(GetDrawnText(segment), typeface, FontSize, brush, lineHeight: LineHeight, textStyleOverrides: selected);
+        }
+
+        private string GetDrawnText(DiffPreviewSegment segment)
+        {
+            string text = DiffText.Substring(segment.Start, segment.End - segment.Start);
+            if (text.AsSpan().IndexOfAny(_lineBreakCharacters) < 0)
+            {
+                return text;
+            }
+            StringBuilder drawn = new(text);
+            foreach (char character in _lineBreakCharacters)
+            {
+                drawn.Replace(character, ' ');
+            }
+            return drawn.ToString();
+        }
+
+        private void DrawLine(DrawingContext context, int lineIndex, double top, double bottom)
+        {
+            DiffPreviewLine line = _lines[lineIndex];
+            IBrush brush = GetLineBrush(line);
+            double origin = NumberWidth + Padding.Left - _offset.X;
+            List<DiffPreviewSegment> segments = GetSegments(lineIndex);
+            for (int index = 0; index < segments.Count; index++)
+            {
+                DiffPreviewSegment segment = segments[index];
+                double left = origin + segment.Left;
+                if (left > _viewport.Width)
+                {
+                    return;
+                }
+                if (index + 1 < segments.Count)
+                {
+                    if (origin + segments[index + 1].Left < NumberWidth)
+                    {
                         continue;
                     }
                 }
 
-                if (TryReadHunkHeader(text, position, lineLength, out int previousStart, out _, out int currentStart, out _))
-                {
-                    inHunk = true;
-                    previousLine = previousStart;
-                    currentLine = currentStart;
-                    position = nextPosition;
-                    continue;
-                }
-
-                IBrush lineBrush = contextBrush;
-                if (inHunk == false)
-                {
-                    position = nextPosition;
-                    continue;
-                }
-                if (lineLength == 0)
-                {
-                    position = nextPosition;
-                    continue;
-                }
-                if (text[position] == '+')
-                {
-                    lineBrush = addedBrush;
-                }
-                else if (text[position] == '-')
-                {
-                    lineBrush = removedBrush;
-                }
-                else if (text[position] != ' ')
-                {
-                    position = nextPosition;
-                    continue;
-                }
-
-                if (segmentBrush != lineBrush)
-                {
-                    AddSegment(inlines, segment, segmentBrush);
-                    segmentBrush = lineBrush;
-                }
-                if (segment.Length >= _maximumRunLength)
-                {
-                    AddSegment(inlines, segment, segmentBrush);
-                }
-
-                segment.Append(text, position, lineLength);
-                int previousNumber = -1;
-                int currentNumber = -1;
-                if (text[position] != '+')
-                {
-                    previousNumber = previousLine;
-                    previousLine++;
-                }
-                if (text[position] != '-')
-                {
-                    currentNumber = currentLine;
-                    currentLine++;
-                }
-                _lineStarts.Add(displayPosition);
-                _rawLineStarts.Add(position);
-                AppendLineNumber(previousNumbers, previousNumber, lineEnd < text.Length);
-                AppendLineNumber(currentNumbers, currentNumber, lineEnd < text.Length);
-                if (lineEnd < text.Length)
-                {
-                    segment.Append('\n');
-                }
-                displayPosition += lineLength;
-                if (lineEnd < text.Length)
-                {
-                    displayPosition++;
-                }
-                _lineEnds.Add(displayPosition);
-                position = nextPosition;
-            }
-
-            AddSegment(inlines, segment, segmentBrush);
-            PreviousLineNumbersText = previousNumbers.ToString();
-            CurrentLineNumbersText = currentNumbers.ToString();
-            Inlines = inlines;
-            RestoreSelection(selectionStart, selectionEnd, restoreLineSelection);
-            UpdateSelectedChangeLines();
-        }
-
-        private bool IsSelectedLineRange(int selectionStart, int selectionEnd)
-        {
-            if (_selectionByUser == false)
-            {
-                return false;
-            }
-            if (_anchorLineIndex < 0)
-            {
-                return false;
-            }
-            if (_selectedLineIndex < 0)
-            {
-                return false;
-            }
-            if (_anchorLineIndex >= _lineStarts.Count)
-            {
-                return false;
-            }
-            if (_selectedLineIndex >= _lineStarts.Count)
-            {
-                return false;
-            }
-
-            int firstLine = Math.Min(_anchorLineIndex, _selectedLineIndex);
-            int lastLine = Math.Max(_anchorLineIndex, _selectedLineIndex);
-            if (selectionStart != _lineStarts[firstLine])
-            {
-                return false;
-            }
-            return selectionEnd == _lineEnds[lastLine];
-        }
-
-        private void RestoreSelection(int selectionStart, int selectionEnd, bool restoreLineSelection)
-        {
-            if (restoreLineSelection)
-            {
-                RestoreLineSelection();
-                if (_selectedLineIndex >= 0)
-                {
-                    return;
-                }
-                ResetLineSelection();
-                return;
-            }
-            if (_selectionByUser)
-            {
-                if (selectionStart != selectionEnd)
-                {
-                    _anchorLineIndex = -1;
-                    _selectedLineIndex = -1;
-                    int textLength = 0;
-                    if (_lineEnds.Count > 0)
-                    {
-                        textLength = _lineEnds[_lineEnds.Count - 1];
-                    }
-                    SelectionStart = Math.Clamp(selectionStart, 0, textLength);
-                    SelectionEnd = Math.Clamp(selectionEnd, 0, textLength);
-                    return;
-                }
-            }
-
-            ResetLineSelection();
-        }
-
-        private static void AppendLineNumber(StringBuilder numbers, int number, bool hasLineEnding)
-        {
-            if (number >= 0)
-            {
-                numbers.Append(number.ToString(CultureInfo.InvariantCulture));
-            }
-            if (hasLineEnding)
-            {
-                numbers.Append('\n');
+                using TextLayout layout = CreateLayout(segment, brush);
+                DrawSelection(context, line, segment, layout, left, top, bottom);
+                layout.Draw(context, new Point(left, top));
             }
         }
 
-        private void RestoreLineSelection()
+        private void DrawSelection(DrawingContext context, DiffPreviewLine line, DiffPreviewSegment segment, TextLayout layout, double left, double top, double bottom)
         {
-            if (_selectedLineIndex < 0)
+            if (SelectionBrush == null)
             {
                 return;
             }
-            if (_selectedLineIndex >= _lineStarts.Count)
+            int start = Math.Max(SelectionStart, segment.Start);
+            int end = Math.Min(SelectionEnd, segment.End);
+            if (start < end)
             {
-                _selectedLineIndex = -1;
+                foreach (Rect selected in layout.HitTestTextRange(start - segment.Start, end - start))
+                {
+                    context.FillRectangle(SelectionBrush, new Rect(left + selected.X, top, selected.Width, bottom - top));
+                }
+            }
+            if (segment.End != line.End)
+            {
                 return;
             }
-            if (_lineStarts[_selectedLineIndex] < 0)
+            // The end of a line is shown as one more character. Otherwise a selected empty line would not be visible.
+            if (SelectionStart > line.End)
             {
-                _selectedLineIndex = -1;
                 return;
             }
+            if (SelectionEnd <= line.End)
+            {
+                return;
+            }
+            context.FillRectangle(SelectionBrush, new Rect(left + layout.WidthIncludingTrailingWhitespace, top, GetCharacterWidth(" ", 0), bottom - top));
+        }
 
-            if (_anchorLineIndex < 0)
+        private void DrawCaret(DrawingContext context, double scale)
+        {
+            if (IsPlainText == false)
             {
-                _anchorLineIndex = _selectedLineIndex;
+                return;
             }
-            if (_anchorLineIndex >= _lineStarts.Count)
+            if (IsFocused == false)
             {
-                _anchorLineIndex = _selectedLineIndex;
+                return;
             }
-            if (_lineStarts[_anchorLineIndex] < 0)
+            if (HasSelection == true)
             {
-                _anchorLineIndex = _selectedLineIndex;
+                return;
             }
+            if (_lines.Count == 0)
+            {
+                return;
+            }
+            int lineIndex = GetLineIndex(_activePosition);
+            double left = Math.Floor(Padding.Left + GetLeft(lineIndex, _activePosition) - _offset.X);
+            double top = GetLineTop(lineIndex, scale);
+            context.FillRectangle(Foreground, new Rect(left, top, 1, LineHeight));
+        }
 
-            SelectLineRange();
+        private void DrawNumber(DrawingContext context, int number, double right, double top, IBrush brush)
+        {
+            if (number == 0)
+            {
+                return;
+            }
+            using TextLayout layout = new(number.ToString(CultureInfo.InvariantCulture), new Typeface(FontFamily), FontSize, brush, lineHeight: LineHeight);
+            layout.Draw(context, new Point(right - _numberPadding - layout.Width, top));
+        }
+
+        private IBrush GetLineBrush(DiffPreviewLine line)
+        {
+            if (IsUnifiedDiff == false)
+            {
+                return Foreground;
+            }
+            switch (DiffText[line.Start])
+            {
+                case '+':
+                    return GetResourceBrush("BoughBrushDiffAdded");
+                case '-':
+                    return GetResourceBrush("BoughBrushDiffRemoved");
+                default:
+                    return GetResourceBrush("BoughBrushText");
+            }
         }
 
         private IBrush GetResourceBrush(string key)
@@ -755,98 +911,496 @@ namespace Bough.App.Views
             return Foreground;
         }
 
-        private static bool TryReadHunkHeader(string text, int start, int length, out int previousStart, out int previousCount, out int currentStart, out int currentCount)
+        // The line under a point, which is past the last line when the point is below the text.
+        private int GetLineIndexAt(double top)
         {
-            previousStart = 0;
-            previousCount = 0;
-            currentStart = 0;
-            currentCount = 0;
-            int end = start + length;
-            if (length < 10)
-            {
-                return false;
-            }
-            if (string.CompareOrdinal(text, start, "@@ -", 0, 4) != 0)
-            {
-                return false;
-            }
-            int position = start + 4;
-            if (TryReadNumber(text, ref position, end, out previousStart) == false)
-            {
-                return false;
-            }
-            previousCount = 1;
-            if (position < end && text[position] == ',')
-            {
-                position++;
-                if (TryReadNumber(text, ref position, end, out previousCount) == false)
-                {
-                    return false;
-                }
-            }
-            if (position + 1 >= end)
-            {
-                return false;
-            }
-            if (text[position] != ' ')
-            {
-                return false;
-            }
-            if (text[position + 1] != '+')
-            {
-                return false;
-            }
-            position += 2;
-            if (TryReadNumber(text, ref position, end, out currentStart) == false)
-            {
-                return false;
-            }
-            currentCount = 1;
-            if (position < end && text[position] == ',')
-            {
-                position++;
-                if (TryReadNumber(text, ref position, end, out currentCount) == false)
-                {
-                    return false;
-                }
-            }
-            if (position + 2 >= end)
-            {
-                return false;
-            }
-            if (string.CompareOrdinal(text, position, " @@", 0, 3) != 0)
-            {
-                return false;
-            }
-
-            return true;
+            return (int)Math.Floor((top + _offset.Y - Padding.Top) / LineHeight);
         }
 
-        private static bool TryReadNumber(string text, ref int position, int end, out int number)
+        private int GetTextPosition(Point point)
         {
-            int start = position;
-            while (position < end && char.IsAsciiDigit(text[position]))
+            if (_lines.Count == 0)
             {
-                position++;
+                return 0;
             }
-            if (position == start)
-            {
-                number = 0;
-                return false;
-            }
-
-            return int.TryParse(text.AsSpan(start, position - start), NumberStyles.None, CultureInfo.InvariantCulture, out number);
+            int lineIndex = Math.Clamp(GetLineIndexAt(point.Y), 0, _lines.Count - 1);
+            return GetTextPosition(lineIndex, point.X + _offset.X - NumberWidth - Padding.Left);
         }
 
-        private static void AddSegment(InlineCollection inlines, StringBuilder segment, IBrush brush)
+        private int GetTextPosition(int lineIndex, double left)
         {
-            if (segment.Length == 0)
+            List<DiffPreviewSegment> segments = GetSegments(lineIndex);
+            DiffPreviewSegment segment = segments[Math.Max(0, segments.FindLastIndex(item => item.Left <= left))];
+            using TextLayout layout = CreateLayout(segment, Foreground);
+            return Math.Clamp(segment.Start + layout.HitTestPoint(new Point(left - segment.Left, 1)).TextPosition, segment.Start, segment.End);
+        }
+
+        // The distance of a position from the start of its line.
+        private double GetLeft(int lineIndex, int position)
+        {
+            DiffPreviewSegment segment = GetSegment(lineIndex, position);
+            int column = Math.Clamp(position, segment.Start, segment.End) - segment.Start;
+            if (column == 0)
+            {
+                return segment.Left;
+            }
+            using TextLayout layout = CreateLayout(segment, Foreground);
+            return segment.Left + layout.HitTestTextPosition(column).X;
+        }
+
+        private DiffPreviewSegment GetSegment(int lineIndex, int position)
+        {
+            List<DiffPreviewSegment> segments = GetSegments(lineIndex);
+            return segments[Math.Max(0, segments.FindLastIndex(item => item.Start <= position))];
+        }
+
+        // The last line that starts at or before the position.
+        private int GetLineIndex(int position)
+        {
+            int lower = 0;
+            int upper = _lines.Count;
+            while (lower < upper)
+            {
+                int middle = lower + (upper - lower) / 2;
+                if (_lines[middle].Start <= position)
+                {
+                    lower = middle + 1;
+                }
+                else
+                {
+                    upper = middle;
+                }
+            }
+            return Math.Max(0, lower - 1);
+        }
+
+        private bool TryGetSelectedLines(out int firstLine, out int lastLine)
+        {
+            firstLine = 0;
+            lastLine = -1;
+            if (HasSelection == false)
+            {
+                return false;
+            }
+            if (_lines.Count == 0)
+            {
+                return false;
+            }
+            firstLine = GetLineIndex(SelectionStart);
+            // A position in a header that is not shown belongs to the next line.
+            if (_lines[firstLine].NextStart <= SelectionStart)
+            {
+                firstLine++;
+            }
+            lastLine = GetLineIndex(SelectionEnd - 1);
+            return firstLine <= lastLine;
+        }
+
+        private string GetText(int start, int end)
+        {
+            if (IsUnifiedDiff == false)
+            {
+                return DiffText.Substring(start, end - start);
+            }
+            StringBuilder text = new();
+            for (int index = GetLineIndex(start); index < _lines.Count; index++)
+            {
+                DiffPreviewLine line = _lines[index];
+                if (line.Start >= end)
+                {
+                    break;
+                }
+                int from = Math.Max(start, line.Start);
+                int to = Math.Min(end, line.NextStart);
+                if (from < to)
+                {
+                    text.Append(DiffText, from, to - from);
+                }
+            }
+            return text.ToString();
+        }
+
+        private void ResetSelection()
+        {
+            _anchorLineIndex = -1;
+            _pointerPressed = false;
+            int start = 0;
+            if (_lines.Count > 0)
+            {
+                start = _lines[0].Start;
+            }
+            SetSelection(start, start);
+        }
+
+        private void SetSelection(int anchorPosition, int activePosition)
+        {
+            _verticalMoveLeft = double.NaN;
+            _anchorPosition = anchorPosition;
+            _activePosition = activePosition;
+            HasSelection = anchorPosition != activePosition;
+            HasSelectedChangeLines = ContainsChangeLine();
+            InvalidateVisual();
+        }
+
+        private bool ContainsChangeLine()
+        {
+            if (SelectWholeLines == false)
+            {
+                return false;
+            }
+            if (IsUnifiedDiff == false)
+            {
+                return false;
+            }
+            if (TryGetSelectedLines(out int firstLine, out int lastLine) == false)
+            {
+                return false;
+            }
+            for (int index = firstLine; index <= lastLine; index++)
+            {
+                if (IsChangeLine(index) == true)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private bool IsChangeLine(int lineIndex)
+        {
+            return DiffText[_lines[lineIndex].Start] != ' ';
+        }
+
+        private void ExtendSelectionToWholeLines()
+        {
+            if (SelectWholeLines == false)
             {
                 return;
             }
+            if (TryGetSelectedLines(out int firstLine, out int lastLine) == false)
+            {
+                return;
+            }
+            // A later Shift+click goes on from the line where the drag started.
+            _anchorLineIndex = firstLine;
+            if (_anchorPosition > _activePosition)
+            {
+                _anchorLineIndex = lastLine;
+            }
+            SetSelection(_lines[firstLine].Start, _lines[lastLine].NextStart);
+        }
 
-            inlines.Add(new Run(segment.ToString()) { Foreground = brush });
-            segment.Clear();
+        private void CollapseSelectionOutside(int position)
+        {
+            if (position >= SelectionStart)
+            {
+                if (position <= SelectionEnd)
+                {
+                    return;
+                }
+            }
+            SetSelection(position, position);
+        }
+
+        private bool IsNearPress(Point position)
+        {
+            if (Math.Abs(position.X - _pointerPressPosition.X) > _clickTolerance)
+            {
+                return false;
+            }
+            return Math.Abs(position.Y - _pointerPressPosition.Y) <= _clickTolerance;
+        }
+
+        private void SelectTo(int position)
+        {
+            if (IsPlainText == false)
+            {
+                if (_pointerExtendSelection == true)
+                {
+                    SelectLine(GetLineIndex(position), true);
+                    return;
+                }
+            }
+            if (_anchorWordStart < 0)
+            {
+                SetSelection(_anchorPosition, position);
+                return;
+            }
+            // A drag after a double click selects whole words.
+            if (position < _anchorWordStart)
+            {
+                SetSelection(_anchorWordEnd, GetWordStart(position));
+                return;
+            }
+            SetSelection(_anchorWordStart, Math.Max(_anchorWordEnd, GetWordEnd(position)));
+        }
+
+        private void SelectPlainText(int position, int clickCount, bool extendSelection)
+        {
+            _anchorWordStart = -1;
+            _anchorWordEnd = -1;
+            if (clickCount == 2)
+            {
+                _anchorWordStart = GetWordStart(position);
+                _anchorWordEnd = GetWordEnd(position);
+                SetSelection(_anchorWordStart, _anchorWordEnd);
+                return;
+            }
+            if (clickCount == 3)
+            {
+                SelectAll();
+                _pointerPressed = false;
+                return;
+            }
+            if (extendSelection == true)
+            {
+                SetSelection(_anchorPosition, position);
+                return;
+            }
+            SetSelection(position, position);
+        }
+
+        private static bool Matches(IEnumerable<KeyGesture> gestures, KeyEventArgs eventArgs)
+        {
+            return gestures.Any(gesture => gesture.Matches(eventArgs));
+        }
+
+        private bool MoveByKey(PlatformHotkeyConfiguration keymap, KeyEventArgs eventArgs)
+        {
+            if (_lines.Count == 0)
+            {
+                return false;
+            }
+            DiffPreviewLine line = _lines[GetLineIndex(_activePosition)];
+            int documentEnd = _lines[_lines.Count - 1].NextStart;
+            if (Matches(keymap.MoveCursorToTheStartOfDocument, eventArgs) == true)
+            {
+                return MoveTo(0, false);
+            }
+            if (Matches(keymap.MoveCursorToTheEndOfDocument, eventArgs) == true)
+            {
+                return MoveTo(documentEnd, false);
+            }
+            if (Matches(keymap.MoveCursorToTheStartOfDocumentWithSelection, eventArgs) == true)
+            {
+                return MoveTo(0, true);
+            }
+            if (Matches(keymap.MoveCursorToTheEndOfDocumentWithSelection, eventArgs) == true)
+            {
+                return MoveTo(documentEnd, true);
+            }
+            if (Matches(keymap.MoveCursorToTheStartOfLine, eventArgs) == true)
+            {
+                return MoveTo(line.Start, false);
+            }
+            if (Matches(keymap.MoveCursorToTheEndOfLine, eventArgs) == true)
+            {
+                return MoveTo(line.End, false);
+            }
+            if (Matches(keymap.MoveCursorToTheStartOfLineWithSelection, eventArgs) == true)
+            {
+                return MoveTo(line.Start, true);
+            }
+            if (Matches(keymap.MoveCursorToTheEndOfLineWithSelection, eventArgs) == true)
+            {
+                return MoveTo(line.End, true);
+            }
+
+            bool extendSelection = (eventArgs.KeyModifiers & keymap.SelectionModifiers) != 0;
+            bool wholeWord = (eventArgs.KeyModifiers & keymap.WholeWordTextActionModifiers) != 0;
+            switch (eventArgs.Key)
+            {
+                case Key.Left:
+                    if (wholeWord == true)
+                    {
+                        return MoveTo(GetPreviousWord(_activePosition), extendSelection);
+                    }
+                    if (extendSelection == false && HasSelection == true)
+                    {
+                        return MoveTo(SelectionStart, false);
+                    }
+                    return MoveTo(GetPreviousPosition(_activePosition), extendSelection);
+                case Key.Right:
+                    if (wholeWord == true)
+                    {
+                        return MoveTo(GetNextWord(_activePosition), extendSelection);
+                    }
+                    if (extendSelection == false && HasSelection == true)
+                    {
+                        return MoveTo(SelectionEnd, false);
+                    }
+                    return MoveTo(GetNextPosition(_activePosition), extendSelection);
+                case Key.Up:
+                    return MoveVertically(-1, extendSelection);
+                case Key.Down:
+                    return MoveVertically(1, extendSelection);
+                default:
+                    return false;
+            }
+        }
+
+        private bool MoveTo(int position, bool extendSelection)
+        {
+            int anchorPosition = position;
+            if (extendSelection == true)
+            {
+                anchorPosition = _anchorPosition;
+            }
+            SetSelection(anchorPosition, position);
+            ShowPosition(position);
+            return true;
+        }
+
+        // Moving through a short line keeps the distance from the left for the next line.
+        private bool MoveVertically(int lineCount, bool extendSelection)
+        {
+            int lineIndex = GetLineIndex(_activePosition);
+            double left = _verticalMoveLeft;
+            if (double.IsNaN(left) == true)
+            {
+                left = GetLeft(lineIndex, _activePosition);
+            }
+            MoveTo(GetTextPosition(Math.Clamp(lineIndex + lineCount, 0, _lines.Count - 1), left), extendSelection);
+            _verticalMoveLeft = left;
+            return true;
+        }
+
+        private void ShowPosition(int position)
+        {
+            int lineIndex = GetLineIndex(position);
+            double left = GetLeft(lineIndex, position);
+            double top = lineIndex * LineHeight;
+            double smallestX = Math.Clamp(NumberWidth + Padding.Left + left + Padding.Right - _viewport.Width, 0, left);
+            double smallestY = Math.Clamp(Padding.Top + top + LineHeight + Padding.Bottom - _viewport.Height, 0, top);
+            Offset = new Vector(Math.Clamp(_offset.X, smallestX, left), Math.Clamp(_offset.Y, smallestY, top));
+        }
+
+        private int GetPreviousPosition(int position)
+        {
+            int lineIndex = GetLineIndex(position);
+            DiffPreviewLine line = _lines[lineIndex];
+            if (position > line.End)
+            {
+                return line.End;
+            }
+            if (position == line.Start)
+            {
+                if (lineIndex == 0)
+                {
+                    return position;
+                }
+                return _lines[lineIndex - 1].End;
+            }
+            DiffPreviewSegment segment = GetSegment(lineIndex, position - 1);
+            using TextLayout layout = CreateLayout(segment, Foreground);
+            CharacterHit previous = layout.TextLines[0].GetPreviousCaretCharacterHit(new CharacterHit(position - segment.Start));
+            return segment.Start + previous.FirstCharacterIndex;
+        }
+
+        private int GetNextPosition(int position)
+        {
+            int lineIndex = GetLineIndex(position);
+            DiffPreviewLine line = _lines[lineIndex];
+            if (position >= line.End)
+            {
+                return line.NextStart;
+            }
+            DiffPreviewSegment segment = GetSegment(lineIndex, position);
+            using TextLayout layout = CreateLayout(segment, Foreground);
+            CharacterHit next = layout.TextLines[0].GetNextCaretCharacterHit(new CharacterHit(position - segment.Start));
+            return segment.Start + next.FirstCharacterIndex + next.TrailingLength;
+        }
+
+        private int GetWordStart(int position)
+        {
+            DiffPreviewLine line = _lines[GetLineIndex(position)];
+            int start = Math.Min(position, line.End);
+            if (start == line.End)
+            {
+                if (start == line.Start)
+                {
+                    return start;
+                }
+                start--;
+            }
+            int kind = GetWordKind(DiffText[start]);
+            while (start > line.Start && GetWordKind(DiffText[start - 1]) == kind)
+            {
+                start--;
+            }
+            return start;
+        }
+
+        private int GetWordEnd(int position)
+        {
+            DiffPreviewLine line = _lines[GetLineIndex(position)];
+            int end = Math.Min(position, line.End);
+            if (end == line.End)
+            {
+                return end;
+            }
+            int kind = GetWordKind(DiffText[end]);
+            while (end < line.End && GetWordKind(DiffText[end]) == kind)
+            {
+                end++;
+            }
+            return end;
+        }
+
+        private int GetPreviousWord(int position)
+        {
+            DiffPreviewLine line = _lines[GetLineIndex(position)];
+            if (position == line.Start)
+            {
+                return GetPreviousPosition(position);
+            }
+            int start = Math.Min(position, line.End);
+            while (start > line.Start && GetWordKind(DiffText[start - 1]) == 0)
+            {
+                start--;
+            }
+            if (start == line.Start)
+            {
+                return start;
+            }
+            return GetWordStart(start - 1);
+        }
+
+        private int GetNextWord(int position)
+        {
+            DiffPreviewLine line = _lines[GetLineIndex(position)];
+            if (position >= line.End)
+            {
+                return line.NextStart;
+            }
+            int end = GetWordEnd(position);
+            while (end < line.End && GetWordKind(DiffText[end]) == 0)
+            {
+                end++;
+            }
+            return end;
+        }
+
+        // Zero for spaces, one for letters and digits, two for the other characters.
+        private static int GetWordKind(char character)
+        {
+            if (char.IsWhiteSpace(character) == true)
+            {
+                return 0;
+            }
+            if (char.IsLetterOrDigit(character) == true)
+            {
+                return 1;
+            }
+            if (character == '_')
+            {
+                return 1;
+            }
+            if (char.IsSurrogate(character) == true)
+            {
+                return 1;
+            }
+            return 2;
         }
     }
 }

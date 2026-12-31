@@ -120,17 +120,6 @@ namespace Bough.App.Views
             await viewModel.ApplyPreviewSelectionAsync(sourceText, selectedLineOffsets);
         }
 
-        private void PreviewNumberGutterPressed(object sender, PointerPressedEventArgs eventArgs)
-        {
-            if (eventArgs.GetCurrentPoint(PreviewNumberGutter).Properties.IsLeftButtonPressed == false)
-            {
-                return;
-            }
-
-            bool extendSelection = (eventArgs.KeyModifiers & KeyModifiers.Shift) == KeyModifiers.Shift;
-            PreviewCode.SelectLineAt(eventArgs.GetPosition(PreviewNumberGutter).Y, extendSelection);
-        }
-
         private void RefreshLocalizedMenuLabels()
         {
             if (DataContext is not LocalChangesViewModel viewModel)

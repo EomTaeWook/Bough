@@ -219,28 +219,13 @@
                     AutomationProperties.Name="{Binding PreviewSelectionActionText}" AutomationProperties.HelpText="{Binding PreviewSelectionHintText}" />
           </StackPanel>
         </Border>
-        <ScrollViewer Grid.Row="1" Background="{DynamicResource BoughBrushInset}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-          <Grid ColumnDefinitions="Auto,*">
-            <Border Grid.Column="0" Background="{DynamicResource BoughBrushRaised}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,1,0">
-              <Grid x:Name="PreviewNumberGutter" ColumnDefinitions="Auto,Auto" PointerPressed="PreviewNumberGutterPressed">
-                <TextBlock Grid.Column="0" Text="{Binding PreviousLineNumbersText, ElementName=PreviewCode, x:CompileBindings=False}"
-                           IsVisible="{Binding PreviewIsUnifiedDiff}" MinWidth="34" Padding="5,0" TextAlignment="Right"
-                           FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="22" TextWrapping="NoWrap"
-                           Foreground="{DynamicResource BoughBrushTextSubtle}" />
-                <TextBlock Grid.Column="1" Text="{Binding CurrentLineNumbersText, ElementName=PreviewCode, x:CompileBindings=False}"
-                           MinWidth="34" Padding="5,0" TextAlignment="Right"
-                           FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="22" TextWrapping="NoWrap"
-                           Foreground="{DynamicResource BoughBrushTextSubtle}" />
-              </Grid>
-            </Border>
-            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-              <views:DiffPreviewTextBlock x:Name="PreviewCode" DiffText="{Binding PreviewText}" IsUnifiedDiff="{Binding PreviewIsUnifiedDiff}"
-                                          SelectWholeLines="{Binding HasPreviewHunks}"
-                                          FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="22" TextWrapping="NoWrap"
-                                          Foreground="{DynamicResource BoughBrushText}" SelectionBrush="{DynamicResource BoughBrushSelection}"
-                                          SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}" Padding="10,0,14,0" />
-            </ScrollViewer>
-          </Grid>
+        <ScrollViewer Grid.Row="1" Background="{DynamicResource BoughBrushInset}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+          <views:DiffPreviewTextBlock x:Name="PreviewCode" DiffText="{Binding PreviewText}" IsUnifiedDiff="{Binding PreviewIsUnifiedDiff}"
+                                      SelectWholeLines="{Binding HasPreviewHunks}"
+                                      FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14" LineHeight="22"
+                                      Foreground="{DynamicResource BoughBrushText}" SelectionBrush="{DynamicResource BoughBrushSelection}"
+                                      SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}" Padding="10,0,14,0"
+                                      AutomationProperties.Name="{Binding PreviewDescription}" />
         </ScrollViewer>
       </Grid>
 
