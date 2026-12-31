@@ -57,6 +57,7 @@ namespace Bough.App.ViewModels
         private string _previewText;
         private bool _previewIsUnifiedDiff;
         private GitFilePreview _hunkPreview;
+        private bool _canLoadLargeDiff;
         private GitRepository _hunkRepository;
         private string _previewDescription;
         private string _errorText;
@@ -404,14 +405,8 @@ namespace Bough.App.ViewModels
 
         public bool CanLoadLargeDiff
         {
-            get
-            {
-                if (_hunkPreview == null)
-                {
-                    return false;
-                }
-                return _hunkPreview.CanLoadLargeDiff;
-            }
+            get { return _canLoadLargeDiff; }
+            private set { SetProperty(ref _canLoadLargeDiff, value); }
         }
 
         public string LoadLargeDiffText { get { return _stringHelper.GetString("LoadLargeDiff"); } }
@@ -1132,6 +1127,15 @@ namespace Bough.App.ViewModels
             {
                 return;
             }
+            // The message of a failed read ends here. The error of an earlier change stays until it is closed.
+            if (_queuedMutationErrors.TryGetValue(_repository.RootPath, out LocalizedText queuedError) == true)
+            {
+                SetLocalizedErrorText(queuedError);
+            }
+            else
+            {
+                ErrorText = string.Empty;
+            }
             RequestSelectedPreview(true);
         }
 
@@ -1166,11 +1170,11 @@ namespace Bough.App.ViewModels
         {
             _hunkRepository = _repository;
             _hunkPreview = preview;
+            CanLoadLargeDiff = preview.CanLoadLargeDiff;
             PreviewIsUnifiedDiff = file.IsUntracked == false;
             PreviewText = preview.Text;
             SetLocalizedPreviewDescription(new LocalizedText(preview.DescriptionCode, preview.DescriptionArguments.ToArray()));
             OnPropertyChanged(nameof(HasPreviewHunks));
-            OnPropertyChanged(nameof(CanLoadLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 
@@ -1178,8 +1182,8 @@ namespace Bough.App.ViewModels
         {
             _hunkPreview = null;
             _hunkRepository = null;
+            CanLoadLargeDiff = false;
             OnPropertyChanged(nameof(HasPreviewHunks));
-            OnPropertyChanged(nameof(CanLoadLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 
@@ -1230,10 +1234,12 @@ namespace Bough.App.ViewModels
             return _mutationPresenter.ApplySelectedLinesAsync(this, repository, preview, selectedOffsets, new LocalizedText(key));
         }
 
-        internal void ApplyPreviewError(Exception exception)
+        internal void ApplyPreviewError(Exception exception, bool loadLargeDiff)
         {
             SetLocalizedErrorText(new LocalizedText(exception));
             SetLocalizedPreviewDescription(new LocalizedText("LocalPreviewFailed"));
+            // The button comes back so that the user can try again.
+            CanLoadLargeDiff = loadLargeDiff;
         }
 
         private Task StageSelectedAsync()

@@ -19,7 +19,7 @@ namespace Bough.Core.Git
         // The screen stops while it draws a diff, for a second or more for each MiB. A longer diff is shown only when the user asks for it.
         internal const int MaximumAutomaticDiffBytes = 1024 * 1024;
         // Drawing takes more than 200 times the size of the diff in memory, so a longer diff is never shown.
-        internal const int MaximumDiffBytes = 16 * 1024 * 1024;
+        internal const int MaximumDiffBytes = 8 * 1024 * 1024;
         private const string _noTextConversionOption = "--no-textconv";
         private static readonly string[] _statusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all" };
         private static readonly string[] _restoreBatchArguments = new string[] { "restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul" };

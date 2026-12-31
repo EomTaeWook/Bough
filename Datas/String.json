@@ -7760,7 +7760,7 @@
   {
     "Id": 3394,
     "Name": "LargeDiffOverMaximum",
-    "Kor": "변경 내용이 16 MiB를 넘어 표시하지 않습니다. 화면에 그리면 메모리가 부족해질 수 있습니다.",
-    "Eng": "The changes are larger than 16 MiB, so they are not shown. Drawing them could use up the memory."
+    "Kor": "변경 내용이 8 MiB를 넘어 표시하지 않습니다. 화면에 그리면 메모리가 부족해질 수 있습니다.",
+    "Eng": "The changes are larger than 8 MiB, so they are not shown. Drawing them could use up the memory."
   }
 ]

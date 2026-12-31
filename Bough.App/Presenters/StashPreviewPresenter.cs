@@ -157,7 +157,7 @@ namespace Bough.App.Presenters
                     {
                         if (IsCurrent(repository, entry, requestVersion, version))
                         {
-                            _screen.ApplyPreviewError(exception);
+                            _screen.ApplyPreviewError(exception, loadLargeDiff);
                         }
                     }
                     finally

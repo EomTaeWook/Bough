@@ -683,12 +683,15 @@ namespace Bough.App.ViewModels
                 return;
             }
             HasLargeDiff = false;
+            ClearErrorBeforeRead();
             _previewPresenter.Request(_selectedStash, true);
         }
 
-        internal void ApplyPreviewError(Exception exception)
+        internal void ApplyPreviewError(Exception exception, bool loadLargeDiff)
         {
             ApplyReadError(exception);
+            // The button comes back so that the user can try again.
+            HasLargeDiff = loadLargeDiff;
         }
 
         private void UpdateTargets()
