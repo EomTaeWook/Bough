@@ -16,6 +16,7 @@ namespace Bough.Core.Git
     public class GitWorkingTreeService
     {
         private const long _largeNewFileThreshold = 10 * 1024 * 1024;
+        private const int _maximumPreviewBytes = 2 * 1024 * 1024;
         private static readonly string[] _statusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all" };
         private static readonly string[] _restoreBatchArguments = new string[] { "restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul" };
         private static readonly string[] _stageBatchArguments = new string[] { "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul" };
@@ -262,25 +263,27 @@ namespace Bough.Core.Git
                 worktreeHash = await ReadHunkWorktreeHashAsync(repository, file.Path, cancellationToken);
             }
 
+            byte[] patchBytes;
+            try
+            {
+                patchBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, _maximumPreviewBytes, cancellationToken);
+            }
+            catch (GitOutputLimitException)
+            {
+                // Drawing a longer text would stop the screen for seconds.
+                return new GitFilePreview(string.Empty, "WorktreePreviewDiffTooLarge", false, size, _maximumPreviewBytes / (1024 * 1024));
+            }
+
             string diffText;
             bool exactText = true;
-            if (hunkCandidate == true)
+            try
             {
-                byte[] patchBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, int.MaxValue, cancellationToken);
-                try
-                {
-                    diffText = _mergeMessageEncoding.GetString(patchBytes);
-                }
-                catch (DecoderFallbackException)
-                {
-                    diffText = Encoding.UTF8.GetString(patchBytes);
-                    exactText = false;
-                }
+                diffText = _mergeMessageEncoding.GetString(patchBytes);
             }
-            else
+            catch (DecoderFallbackException)
             {
-                GitCommandResult result = await _runner.RunAsync(repository.RootPath, arguments, false, cancellationToken);
-                diffText = result.Output;
+                diffText = Encoding.UTF8.GetString(patchBytes);
+                exactText = false;
             }
             if (diffText.Length == 0)
             {
@@ -1625,7 +1628,8 @@ namespace Bough.Core.Git
                 throw new GitException("WorkingAuthorRequired", null, Array.Empty<object>());
             }
 
-            List<string> arguments = ["commit", "--cleanup=verbatim", "--file=-"];
+            // Without --quiet, Git compares the whole content of every staged file for a summary that is not shown.
+            List<string> arguments = ["commit", "--quiet", "--cleanup=verbatim", "--file=-"];
 
             if (amend == true)
             {
