@@ -74,7 +74,7 @@
           </Border>
           <StackPanel Grid.Row="1" IsVisible="{Binding HasLargeDiff}" Spacing="8" Margin="12,8">
             <TextBlock Text="{Binding LargeDiffNoticeText}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
-            <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}"
+            <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}" IsVisible="{Binding CanLoadLargeDiff}"
                     MinHeight="32" HorizontalAlignment="Left" AutomationProperties.Name="{Binding LoadLargeDiffText}" />
           </StackPanel>
           <TextBox Grid.Row="2" Text="{Binding PreviewDiff}" IsReadOnly="True" AcceptsReturn="True"

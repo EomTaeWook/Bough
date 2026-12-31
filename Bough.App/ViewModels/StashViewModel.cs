@@ -51,6 +51,7 @@ namespace Bough.App.ViewModels
         private string _stashMessage;
         private string _previewDiff;
         private bool _hasLargeDiff;
+        private bool _canLoadLargeDiff;
         private string _errorText;
         private string _statusText;
         private string _firstConflictPath;
@@ -168,7 +169,17 @@ namespace Bough.App.ViewModels
 
         public string PreviewDiffHeadingText { get { return _stringHelper.GetString("StashDiffHeading"); } }
 
-        public string LargeDiffNoticeText { get { return _stringHelper.GetString("LargeDiffNotShown"); } }
+        public string LargeDiffNoticeText
+        {
+            get
+            {
+                if (CanLoadLargeDiff == true)
+                {
+                    return _stringHelper.GetString("LargeDiffNotShown");
+                }
+                return _stringHelper.GetString("LargeDiffOverMaximum");
+            }
+        }
 
         public string LoadLargeDiffText { get { return _stringHelper.GetString("LoadLargeDiff"); } }
 
@@ -304,6 +315,18 @@ namespace Bough.App.ViewModels
         {
             get { return _hasLargeDiff; }
             private set { SetProperty(ref _hasLargeDiff, value); }
+        }
+
+        public bool CanLoadLargeDiff
+        {
+            get { return _canLoadLargeDiff; }
+            private set
+            {
+                if (SetProperty(ref _canLoadLargeDiff, value) == true)
+                {
+                    OnPropertyChanged(nameof(LargeDiffNoticeText));
+                }
+            }
         }
 
         public string ErrorText
@@ -648,6 +671,7 @@ namespace Bough.App.ViewModels
                 _previewFiles.Add(file);
             }
             PreviewDiff = preview.Diff;
+            CanLoadLargeDiff = preview.CanLoadLargeDiff;
             HasLargeDiff = preview.IsDiffTooLarge;
         }
 

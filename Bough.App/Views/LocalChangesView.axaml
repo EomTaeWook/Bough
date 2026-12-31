@@ -211,7 +211,7 @@
         <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,0,1" Padding="12,8">
           <StackPanel Spacing="8">
             <SelectableTextBlock Text="{Binding PreviewDescription}" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
-            <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}" IsVisible="{Binding HasLargeDiff}"
+            <Button x:Name="LoadLargeDiffButton" Content="{Binding LoadLargeDiffText}" Command="{Binding LoadLargeDiffCommand}" IsVisible="{Binding CanLoadLargeDiff}"
                     MinHeight="32" HorizontalAlignment="Left" AutomationProperties.Name="{Binding LoadLargeDiffText}" />
             <Button x:Name="PreviewSelectionButton" Content="{Binding PreviewSelectionActionText}" Click="PreviewSelectionClicked"
                     IsVisible="{Binding HasPreviewHunks}" IsEnabled="{Binding HasSelectedChangeLines, ElementName=PreviewCode, x:CompileBindings=False}"

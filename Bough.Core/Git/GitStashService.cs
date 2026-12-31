@@ -97,21 +97,25 @@ namespace Bough.Core.Git
             await VerifySelectedAsync(repository, entry, cancellationToken);
             string[] files = await ReadFilesAsync(repository, entry, new string[] { "--include-untracked" }, cancellationToken);
             string[] arguments = new string[] { "-c", "core.quotepath=false", "stash", "show", "--include-untracked", "--patch", "--no-ext-diff", "--no-color", entry.CommitHash };
-            int maximumBytes = GitWorkingTreeService.MaximumAutomaticDiffBytes;
+            int shownBytes = GitWorkingTreeService.MaximumAutomaticDiffBytes;
             if (loadLargeDiff == true)
             {
-                maximumBytes = int.MaxValue;
+                shownBytes = GitWorkingTreeService.MaximumDiffBytes;
             }
             byte[] diffBytes;
             try
             {
-                diffBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, maximumBytes, cancellationToken);
+                diffBytes = await _runner.RunBytesAsync(repository.RootPath, arguments, GitWorkingTreeService.MaximumDiffBytes, cancellationToken);
             }
             catch (GitOutputLimitException)
             {
-                return new GitStashPreview(files, string.Empty, true);
+                return new GitStashPreview(files, string.Empty, true, false);
             }
-            return new GitStashPreview(files, Encoding.UTF8.GetString(diffBytes), false);
+            if (diffBytes.Length > shownBytes)
+            {
+                return new GitStashPreview(files, string.Empty, true, true);
+            }
+            return new GitStashPreview(files, Encoding.UTF8.GetString(diffBytes), false, false);
         }
 
         private async Task<string[]> ReadFilesAsync(GitRepository repository, GitStashEntry entry, IReadOnlyList<string> options, CancellationToken cancellationToken)

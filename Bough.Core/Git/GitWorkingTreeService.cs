@@ -16,8 +16,10 @@ namespace Bough.Core.Git
     public class GitWorkingTreeService
     {
         private const long _largeNewFileThreshold = 10 * 1024 * 1024;
-        // The screen stops while it draws a diff, about one second for each MiB. A longer diff is read only when the user asks for it.
-        internal const int MaximumAutomaticDiffBytes = 2 * 1024 * 1024;
+        // The screen stops while it draws a diff, for a second or more for each MiB. A longer diff is shown only when the user asks for it.
+        internal const int MaximumAutomaticDiffBytes = 1024 * 1024;
+        // Drawing takes more than 200 times the size of the diff in memory, so a longer diff is never shown.
+        internal const int MaximumDiffBytes = 16 * 1024 * 1024;
         private const string _noTextConversionOption = "--no-textconv";
         private static readonly string[] _statusArguments = new string[] { "status", "--porcelain=v1", "-z", "--untracked-files=all" };
         private static readonly string[] _restoreBatchArguments = new string[] { "restore", "--worktree", "--pathspec-from-file=-", "--pathspec-file-nul" };
@@ -213,7 +215,18 @@ namespace Bough.Core.Git
             }
         }
 
-        public async Task<GitFilePreview> GetPreviewAsync(GitRepository repository, GitWorktreeFile file, bool staged, bool loadLargeDiff = false, CancellationToken cancellationToken = default)
+        public Task<GitFilePreview> GetPreviewAsync(GitRepository repository, GitWorktreeFile file, bool staged, bool loadLargeDiff = false, CancellationToken cancellationToken = default)
+        {
+            int shownBytes = MaximumAutomaticDiffBytes;
+            if (loadLargeDiff == true)
+            {
+                shownBytes = MaximumDiffBytes;
+            }
+            return ReadPreviewAsync(repository, file, staged, MaximumDiffBytes, shownBytes, cancellationToken);
+        }
+
+        // Stops reading at maximumBytes. A diff that is longer than shownBytes comes back without its text.
+        private async Task<GitFilePreview> ReadPreviewAsync(GitRepository repository, GitWorktreeFile file, bool staged, int maximumBytes, int shownBytes, CancellationToken cancellationToken)
         {
             if (file.IsConflict == true)
             {
@@ -253,11 +266,6 @@ namespace Bough.Core.Git
                 indexEntry = await ReadHunkIndexEntryAsync(repository, file, cancellationToken);
             }
 
-            int maximumBytes = MaximumAutomaticDiffBytes;
-            if (loadLargeDiff == true)
-            {
-                maximumBytes = int.MaxValue;
-            }
             byte[] patchBytes;
             try
             {
@@ -266,7 +274,7 @@ namespace Bough.Core.Git
                 {
                     return new GitFilePreview(string.Empty, "WorktreePreviewBinaryChanged", true, size, size);
                 }
-                if (hunkCandidate == false)
+                if (hunkCandidate == false && patchBytes.Length <= shownBytes)
                 {
                     // Text that Git can convert is shown converted. Binary files were left out above, before any conversion.
                     arguments.Remove(_noTextConversionOption);
@@ -275,7 +283,11 @@ namespace Bough.Core.Git
             }
             catch (GitOutputLimitException)
             {
-                return new GitFilePreview(string.Empty, "LargeDiffNotShown", false, size) { IsDiffTooLarge = true };
+                return new GitFilePreview(string.Empty, "LargeDiffOverMaximum", false, size);
+            }
+            if (patchBytes.Length > shownBytes)
+            {
+                return new GitFilePreview(string.Empty, "LargeDiffNotShown", false, size) { CanLoadLargeDiff = true };
             }
             if (hunkCandidate == true)
             {
@@ -381,7 +393,9 @@ namespace Bough.Core.Git
                 throw new GitException("LocalSelectedFileChanged", null, preview.File.Path);
             }
             ValidateSelectedFiles([preview.File], [currentFile], preview.IsStaged);
-            GitFilePreview current = await GetPreviewAsync(repository, currentFile, preview.IsStaged, true, cancellationToken);
+            // The same diff has the same length, so a longer one is a changed file and is not read to the end.
+            int expectedBytes = _mergeMessageEncoding.GetByteCount(preview.Text);
+            GitFilePreview current = await ReadPreviewAsync(repository, currentFile, preview.IsStaged, expectedBytes, expectedBytes, cancellationToken);
             if (current.Hunks.Count == 0)
             {
                 throw new GitException("LocalSelectedFileChanged", null, preview.File.Path);

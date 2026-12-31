@@ -402,7 +402,7 @@ namespace Bough.App.ViewModels
             }
         }
 
-        public bool HasLargeDiff
+        public bool CanLoadLargeDiff
         {
             get
             {
@@ -410,7 +410,7 @@ namespace Bough.App.ViewModels
                 {
                     return false;
                 }
-                return _hunkPreview.IsDiffTooLarge;
+                return _hunkPreview.CanLoadLargeDiff;
             }
         }
 
@@ -1128,7 +1128,7 @@ namespace Bough.App.ViewModels
         // Only this one read shows the whole diff. A refresh or another selection goes back to the notice.
         private void LoadLargeDiff()
         {
-            if (HasLargeDiff == false)
+            if (CanLoadLargeDiff == false)
             {
                 return;
             }
@@ -1170,7 +1170,7 @@ namespace Bough.App.ViewModels
             PreviewText = preview.Text;
             SetLocalizedPreviewDescription(new LocalizedText(preview.DescriptionCode, preview.DescriptionArguments.ToArray()));
             OnPropertyChanged(nameof(HasPreviewHunks));
-            OnPropertyChanged(nameof(HasLargeDiff));
+            OnPropertyChanged(nameof(CanLoadLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 
@@ -1179,7 +1179,7 @@ namespace Bough.App.ViewModels
             _hunkPreview = null;
             _hunkRepository = null;
             OnPropertyChanged(nameof(HasPreviewHunks));
-            OnPropertyChanged(nameof(HasLargeDiff));
+            OnPropertyChanged(nameof(CanLoadLargeDiff));
             OnPropertyChanged(nameof(PreviewSelectionActionText));
         }
 
