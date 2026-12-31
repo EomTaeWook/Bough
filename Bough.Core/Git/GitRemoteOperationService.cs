@@ -23,6 +23,7 @@ namespace Bough.Core.Git
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
         private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "HEAD" };
         private static readonly string[] _findHeadArguments = new string[] { "rev-parse", "--verify", "--quiet", "HEAD" };
+        private static readonly string[] _mergeHeadPathArguments = new string[] { "rev-parse", "--git-path", "MERGE_HEAD" };
         private static readonly string[] _fetchHeadArguments = new string[] { "rev-parse", "--verify", "FETCH_HEAD^{commit}" };
         private static readonly string[] _remoteReferencesArguments = new string[] { "for-each-ref", "--format=%(refname:short)%00%(objectname)", "refs/remotes", "refs/tags" };
 
@@ -414,6 +415,11 @@ namespace Bough.Core.Git
             {
                 throw new ArgumentOutOfRangeException(nameof(strategy));
             }
+            // Git refuses to merge now, but a rebase with no changed file starts and drops the unfinished merge.
+            if (await IsMergingAsync(repository, cancellationToken) == true)
+            {
+                throw new GitException("RemotePullMergeUnfinished", null, Array.Empty<object>());
+            }
 
             string remote = ResolveRemote(current, remoteName);
             string branch = ResolveBranch(current, remote, branchName);
@@ -500,6 +506,12 @@ namespace Bough.Core.Git
             }
             progress?.Report(new GitPullProgress(GitPullStage.UpdatingSubmodules, null));
             return await UpdatePullSubmodulesAsync(repository, current, previousLinks, operationName, cancellationToken);
+        }
+
+        private async Task<bool> IsMergingAsync(GitRepository repository, CancellationToken cancellationToken)
+        {
+            GitCommandResult path = await _runner.RunAsync(repository.RootPath, _mergeHeadPathArguments, false, cancellationToken);
+            return File.Exists(Path.GetFullPath(path.Output.TrimEnd('\r', '\n'), repository.RootPath));
         }
 
         private async Task<GitPullResult> UpdatePullSubmodulesAsync(GitRepository repository, GitRemoteState beforePull, Dictionary<string, string> previousLinks, string operationName, CancellationToken cancellationToken)

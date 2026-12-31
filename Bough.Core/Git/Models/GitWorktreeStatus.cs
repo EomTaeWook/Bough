@@ -7,11 +7,12 @@ namespace Bough.Core.Git.Models
 {
     public class GitWorktreeStatus
     {
-        public GitWorktreeStatus(IEnumerable<GitWorktreeFile> files, string mergeCommitMessage = "", string headCommitHash = null, IReadOnlyDictionary<string, string> indexEntries = null)
+        public GitWorktreeStatus(IEnumerable<GitWorktreeFile> files, string mergeCommitMessage = "", string headCommitHash = null, IReadOnlyDictionary<string, string> indexEntries = null, bool isMerging = false)
         {
             Files = Array.AsReadOnly(files.ToArray());
             MergeCommitMessage = mergeCommitMessage;
             HeadCommitHash = headCommitHash;
+            IsMerging = isMerging;
             Dictionary<string, string> entries = new(StringComparer.Ordinal);
             if (indexEntries != null)
             {
@@ -26,6 +27,7 @@ namespace Bough.Core.Git.Models
         public IReadOnlyList<GitWorktreeFile> Files { get; }
         public string MergeCommitMessage { get; }
         public string HeadCommitHash { get; }
+        public bool IsMerging { get; }
         public IReadOnlyDictionary<string, string> IndexEntries { get; }
     }
 }

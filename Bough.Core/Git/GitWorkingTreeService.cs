@@ -132,7 +132,8 @@ namespace Bough.Core.Git
             string mergeCommitMessage = await ReadMergeCommitMessageAsync(repository, cancellationToken);
             GitWorktreeFile[] stagedFiles = files.Where(file => file.IsStaged).ToArray();
             Dictionary<string, string> indexEntries = await GetDiscardIndexEntriesAsync(repository, stagedFiles, cancellationToken);
-            return new GitWorktreeStatus(files, mergeCommitMessage, headCommitHash, indexEntries);
+            bool isMerging = mergeCommitMessage != null;
+            return new GitWorktreeStatus(files, mergeCommitMessage ?? string.Empty, headCommitHash, indexEntries, isMerging);
         }
 
         // Git tracks files, so a tracked change that is a folder on the disk is a submodule.
@@ -173,6 +174,7 @@ namespace Bough.Core.Git
             throw new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
         }
 
+        // Null means that no merge is in progress. A merge without a prepared message gives an empty text.
         private async Task<string> ReadMergeCommitMessageAsync(GitRepository repository, CancellationToken cancellationToken)
         {
             GitCommandResult pathResult = await _runner.RunAsync(repository.RootPath, _mergeMessagePathArguments, false, cancellationToken);
@@ -180,7 +182,7 @@ namespace Bough.Core.Git
             string mergeHeadPath = Path.Combine(Path.GetDirectoryName(messagePath), "MERGE_HEAD");
             if (File.Exists(mergeHeadPath) == false)
             {
-                return string.Empty;
+                return null;
             }
 
             try
@@ -188,7 +190,7 @@ namespace Bough.Core.Git
                 string message = await File.ReadAllTextAsync(messagePath, _mergeMessageEncoding, cancellationToken);
                 if (File.Exists(mergeHeadPath) == false)
                 {
-                    return string.Empty;
+                    return null;
                 }
 
                 return message;
@@ -1621,7 +1623,12 @@ namespace Bough.Core.Git
             GitWorktreeStatus status = await GetStatusAsync(repository, cancellationToken);
             if (status.Files.Any(file => file.IsStaged) == false)
             {
-                throw new GitException("WorkingStageBeforeCommit", null, Array.Empty<object>());
+                // A merge whose result is the same as HEAD has no changed file, and only a commit finishes it.
+                bool finishesMerge = status.IsMerging == true && amend == false;
+                if (finishesMerge == false)
+                {
+                    throw new GitException("WorkingStageBeforeCommit", null, Array.Empty<object>());
+                }
             }
 
             if (status.Files.Any(file => file.IsConflict) == true)
@@ -1638,6 +1645,10 @@ namespace Bough.Core.Git
                 throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
             }
             if (expectedStatus.HeadCommitHash != status.HeadCommitHash)
+            {
+                throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
+            }
+            if (expectedStatus.IsMerging != status.IsMerging)
             {
                 throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
             }

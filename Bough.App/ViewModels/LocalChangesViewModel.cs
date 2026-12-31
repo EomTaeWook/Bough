@@ -539,6 +539,7 @@ namespace Bough.App.ViewModels
                     }
                 }
 
+                OnPropertyChanged(nameof(CommitHint));
                 CommitCommand.NotifyCanExecuteChanged();
             }
         }
@@ -554,14 +555,39 @@ namespace Bough.App.ViewModels
                     return _stringHelper.GetString("LoadingAmendMessage");
                 }
 
+                bool usesPreparedMergeMessage = UsesPreparedMergeMessage();
                 if (HasCommitSummary() == false)
                 {
-                    return _stringHelper.GetString("EnterCommitMessage");
+                    if (usesPreparedMergeMessage == false)
+                    {
+                        return _stringHelper.GetString("EnterCommitMessage");
+                    }
                 }
 
                 if (_conflictFiles.Count > 0)
                 {
                     return _stringHelper.GetString("ResolveBeforeCommit");
+                }
+
+                if (IsMerging() == true)
+                {
+                    if (Amend == true)
+                    {
+                        return _stringHelper.GetString("MergeAmendUnavailable");
+                    }
+                    if (_stagedFiles.Count == 0)
+                    {
+                        if (_unstagedFiles.Count > 0)
+                        {
+                            return _stringHelper.GetString("MergeCommitWithoutUnstaged");
+                        }
+                    }
+                    if (usesPreparedMergeMessage == true)
+                    {
+                        return _stringHelper.GetString("MergeCommitWithPreparedMessage");
+                    }
+
+                    return _stringHelper.GetString("MergeCommitFinishes");
                 }
 
                 if (_stagedFiles.Count == 0)
@@ -1715,6 +1741,11 @@ namespace Bough.App.ViewModels
                 return Task.CompletedTask;
             }
 
+            if (UsesPreparedMergeMessage() == true)
+            {
+                _automaticMergeCommitMessage = _workingStatus.MergeCommitMessage;
+                CommitMessage = _automaticMergeCommitMessage;
+            }
             string message = CommitMessage;
             bool amend = Amend;
             GitWorktreeStatus expectedStatus = _workingStatus;
@@ -1725,7 +1756,7 @@ namespace Bough.App.ViewModels
             }
             if (amend == true)
             {
-                expectedStatus = new GitWorktreeStatus(expectedStatus.Files, expectedStatus.MergeCommitMessage, _amendHeadCommitHash, expectedStatus.IndexEntries);
+                expectedStatus = new GitWorktreeStatus(expectedStatus.Files, expectedStatus.MergeCommitMessage, _amendHeadCommitHash, expectedStatus.IndexEntries, expectedStatus.IsMerging);
             }
             // Read now, because the commit can wait for earlier work and the upstream or its address can change by then.
             Task<GitPushTarget> pushTarget = Task.FromResult<GitPushTarget>(null);
@@ -1993,6 +2024,35 @@ namespace Bough.App.ViewModels
             return string.IsNullOrWhiteSpace(firstLine) == false;
         }
 
+        private bool IsMerging()
+        {
+            if (_workingStatus == null)
+            {
+                return false;
+            }
+
+            return _workingStatus.IsMerging;
+        }
+
+        // A refresh keeps a deleted merge message deleted, so an empty box still has to be able to finish the merge.
+        private bool UsesPreparedMergeMessage()
+        {
+            if (IsMerging() == false)
+            {
+                return false;
+            }
+            if (Amend == true)
+            {
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(CommitMessage) == false)
+            {
+                return false;
+            }
+
+            return string.IsNullOrWhiteSpace(_workingStatus.MergeCommitMessage) == false;
+        }
+
         private void UpdateCounts()
         {
             OnPropertyChanged(nameof(HasStagedFiles));
@@ -2228,12 +2288,10 @@ namespace Bough.App.ViewModels
 
             if (HasCommitSummary() == false)
             {
-                return false;
-            }
-
-            if (_stagedFiles.Count == 0)
-            {
-                return false;
+                if (UsesPreparedMergeMessage() == false)
+                {
+                    return false;
+                }
             }
 
             if (_conflictFiles.Count > 0)
@@ -2241,7 +2299,12 @@ namespace Bough.App.ViewModels
                 return false;
             }
 
-            return true;
+            if (IsMerging() == true)
+            {
+                return Amend == false;
+            }
+
+            return _stagedFiles.Count > 0;
         }
 
         private bool CanOpenResolve() { return HasConflicts == true && IsBusy == false; }

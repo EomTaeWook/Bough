@@ -7762,5 +7762,35 @@
     "Name": "LargeDiffOverMaximum",
     "Kor": "변경 내용이 8 MiB를 넘어 표시하지 않습니다.",
     "Eng": "The changes are larger than 8 MiB, so they are not shown."
+  },
+  {
+    "Id": 3395,
+    "Name": "MergeCommitFinishes",
+    "Kor": "병합이 아직 끝나지 않았습니다. 커밋하면 병합이 끝납니다.",
+    "Eng": "This merge is not finished yet. Commit to finish it."
+  },
+  {
+    "Id": 3396,
+    "Name": "MergeCommitWithPreparedMessage",
+    "Kor": "병합이 아직 끝나지 않았습니다. 메시지를 비워 둔 채 커밋하면 Git이 준비한 병합 메시지로 끝냅니다.",
+    "Eng": "This merge is not finished yet. If you commit with an empty message, the merge message that Git prepared is used."
+  },
+  {
+    "Id": 3397,
+    "Name": "MergeAmendUnavailable",
+    "Kor": "병합이 끝나기 전에는 이전 커밋을 수정할 수 없습니다. 선택을 해제하고 커밋해 병합을 끝내세요.",
+    "Eng": "The previous commit cannot be amended until the merge is finished. Clear the option and commit to finish the merge."
+  },
+  {
+    "Id": 3398,
+    "Name": "RemotePullMergeUnfinished",
+    "Kor": "이전 병합이 아직 끝나지 않아 Pull을 시작하지 않았습니다. 로컬 변경에서 남은 충돌을 해결하고 커밋해 병합을 끝낸 뒤 다시 Pull하세요.",
+    "Eng": "The pull did not start because an earlier merge is not finished. In Local Changes, resolve any conflicts and commit to finish the merge, then pull again."
+  },
+  {
+    "Id": 3399,
+    "Name": "MergeCommitWithoutUnstaged",
+    "Kor": "병합이 아직 끝나지 않았습니다. 지금 커밋하면 스테이징하지 않은 변경은 빼고 병합을 끝냅니다.",
+    "Eng": "This merge is not finished yet. If you commit now, the merge is finished without the unstaged changes."
   }
 ]
