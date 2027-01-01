@@ -8,7 +8,7 @@ Bough is a desktop Git client for reviewing local changes, browsing commit histo
 
 Get the stable release for your operating system from [GitHub Releases](https://github.com/EomTaeWook/Bough/releases). Install Git separately. The release includes the .NET runtime.
 
-Latest stable release **v1.0.34** · [Windows x64](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-win-x64.exe) · [Mac Apple Silicon](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-osx-arm64.app.zip) · [Mac Intel](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-osx-x64.app.zip) · [Release notes](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.34)
+Latest stable release **v1.0.35** · [Windows x64](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-win-x64.exe) · [Mac Apple Silicon](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-osx-arm64.app.zip) · [Mac Intel](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-osx-x64.app.zip) · [Release notes](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.35)
 
 | Operating system | How to run |
 | --- | --- |

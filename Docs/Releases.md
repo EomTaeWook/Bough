@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.35 정식 릴리스 게시 완료
+
+- 게시일 2027-01-01 (KST)
+- 태그 및 배포 소스 `d3e63468c8ee59ab2cae497082bc5f196c4f3256`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.35)
+- [Bough-v1.0.35-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-win-x64.exe) · 104606773바이트 · GitHub digest `sha256:38b4c6f13d8390b8091e47911ccab2448bd71b2a02a7e6364ba1b7c037a36de8`
+- [Bough-v1.0.35-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-osx-arm64.app.zip) · 44854804바이트 · GitHub digest `sha256:b7211896f21e069caa8e548dbed21efad6900ec7dada82517e94b0fe3c05412c`
+- [Bough-v1.0.35-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.35/Bough-v1.0.35-osx-x64.app.zip) · 46860577바이트 · GitHub digest `sha256:df5b059db2df07a904bd1d684e0349e908fd57454965183fc3943d995f6beeb1`
+
+상단 저장소 목록을 펼치면 스테이징된 변경이 있는 저장소의 행 오른쪽에 파란 점을 표시한다. 툴팁과 화면 낭독용 도움말에도 알린다. 목록을 펼칠 때 동시에 네 곳까지 백그라운드에서 읽으며 다른 저장소를 바꾸거나 원격에 접속하지 않는다. 병합 중에 준비된 메시지의 첫 줄이 비어 있으면 커밋 버튼을 켜지 않고, 이전 커밋 수정을 선택하면 수정할 수 없는 이유를 먼저 보여 준다.
+
+목록을 펼쳐 둔 동안 바뀐 내용은 다시 펼쳐야 반영된다. 응답하지 않는 드라이브의 저장소는 점이 늦거나 나오지 않으며, 네 곳 이상이면 다른 저장소의 점도 늦어진다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.34 정식 릴리스 게시 완료
 
 - 게시일 2027-01-01 (KST)
