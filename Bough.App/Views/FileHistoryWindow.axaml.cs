@@ -63,6 +63,7 @@ namespace Bough.App.Views
             RefreshLabel.Text = _strings.GetString("FileHistoryRefreshAction");
             CloseLabel.Text = _strings.GetString("FileHistoryCloseAction");
             CancelButton.Content = _strings.GetString("FileHistoryCancelAction");
+            CopyDiffItem.Header = _strings.GetString("HistoryCopy");
             AutomationProperties.SetName(RefreshButton, RefreshLabel.Text);
             AutomationProperties.SetName(CloseButton, CloseLabel.Text);
             AutomationProperties.SetName(CancelButton, _strings.GetString("FileHistoryCancelAction"));
@@ -178,5 +179,6 @@ namespace Bough.App.Views
         private async void RefreshClicked(object sender, RoutedEventArgs eventArgs) { await _presenter.LoadAsync(); }
         private void CancelClicked(object sender, RoutedEventArgs eventArgs) { _presenter.CancelLoading(); }
         private void CloseClicked(object sender, RoutedEventArgs eventArgs) { Close(); }
+        private void CopyDiffClicked(object sender, RoutedEventArgs eventArgs) { DiffText.Copy(); }
     }
 }

@@ -20,7 +20,7 @@ using Bough.App.ViewModels.Models;
 namespace Bough.App.Views
 {
     // Draws only the lines on the screen, so the size of the diff does not change the time and the memory for drawing.
-    // It scrolls by itself: the positions of a very long diff are too large to be drawn exactly.
+    // The lines are always drawn from the top of the screen: the positions of a very long diff are too large to be drawn exactly.
     public class DiffPreviewTextBlock : Control, ILogicalScrollable
     {
         public static readonly StyledProperty<string> DiffTextProperty = AvaloniaProperty.Register<DiffPreviewTextBlock, string>(nameof(DiffText), string.Empty);
@@ -162,7 +162,7 @@ namespace Bough.App.Views
 
         public bool CanVerticallyScroll { get; set; }
 
-        public bool IsLogicalScrollEnabled { get { return true; } }
+        public bool IsLogicalScrollEnabled { get { return ScrollsItself; } }
 
         public Size ScrollSize { get { return new Size(_scrollStep, _scrollStep); } }
 
@@ -197,6 +197,12 @@ namespace Bough.App.Views
                 RaiseScrollInvalidated(EventArgs.Empty);
             }
         }
+
+        // False for a control that is as tall and as wide as its text, so that a parent scrolls it.
+        protected virtual bool ScrollsItself { get { return true; } }
+
+        // A caret that the keys move.
+        protected virtual bool HasCaret { get { return IsPlainText; } }
 
         // The numbers stay on the left while the text scrolls sideways.
         private double NumberWidth
@@ -295,8 +301,21 @@ namespace Bough.App.Views
             MeasureLines();
         }
 
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            if (ScrollsItself == true)
+            {
+                return base.MeasureOverride(availableSize);
+            }
+            return Extent;
+        }
+
         protected override Size ArrangeOverride(Size finalSize)
         {
+            if (ScrollsItself == false)
+            {
+                return finalSize;
+            }
             if (_viewport != finalSize)
             {
                 _viewport = finalSize;
@@ -305,10 +324,38 @@ namespace Bough.App.Views
             return finalSize;
         }
 
+        // For a control that its parent scrolls.
+        protected void SetVisiblePart(Rect part)
+        {
+            if (_viewport == part.Size)
+            {
+                if (_offset == part.Position)
+                {
+                    return;
+                }
+            }
+            _viewport = part.Size;
+            _offset = part.Position;
+            InvalidateVisual();
+        }
+
         public override void Render(DrawingContext context)
         {
+            if (ScrollsItself == true)
+            {
+                DrawVisiblePart(context);
+                return;
+            }
+            using (context.PushTransform(Matrix.CreateTranslation(_offset.X, _offset.Y)))
+            {
+                DrawVisiblePart(context);
+            }
+        }
+
+        private void DrawVisiblePart(DrawingContext context)
+        {
             // An empty place has to take the pointer too.
-            context.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
+            context.FillRectangle(Brushes.Transparent, new Rect(_viewport));
 
             double scale = LayoutHelper.GetLayoutScale(this);
             double numberWidth = NumberWidth;
@@ -318,7 +365,10 @@ namespace Bough.App.Views
             {
                 for (int index = firstLine; index <= lastLine; index++)
                 {
-                    DrawLine(context, index, GetLineTop(index, scale), GetLineTop(index + 1, scale));
+                    double top = GetLineTop(index, scale);
+                    double bottom = GetLineTop(index + 1, scale);
+                    DrawLineBackground(context, index, new Rect(0, top, _viewport.Width, bottom - top), -_offset.X);
+                    DrawLine(context, index, top, bottom);
                 }
                 DrawCaret(context, scale);
             }
@@ -337,6 +387,11 @@ namespace Bough.App.Views
                 DrawNumber(context, _lines[index].PreviousNumber, _previousNumberWidth, top, numberBrush);
                 DrawNumber(context, _lines[index].CurrentNumber, _previousNumberWidth + _currentNumberWidth, top, numberBrush);
             }
+        }
+
+        // The left side of the text moves when the text scrolls sideways.
+        protected virtual void DrawLineBackground(DrawingContext context, int lineIndex, Rect bounds, double textLeft)
+        {
         }
 
         protected override void OnGotFocus(FocusChangedEventArgs eventArgs)
@@ -368,7 +423,7 @@ namespace Bough.App.Views
         {
             base.OnPointerPressed(eventArgs);
             eventArgs.Handled = true;
-            Point position = eventArgs.GetPosition(this);
+            Point position = GetPointerPosition(eventArgs);
             if (eventArgs.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false)
             {
                 return;
@@ -412,7 +467,7 @@ namespace Bough.App.Views
                 return;
             }
 
-            Point position = eventArgs.GetPosition(this);
+            Point position = GetPointerPosition(eventArgs);
             if (_pointerMoved == false)
             {
                 if (IsNearPress(position) == true)
@@ -433,7 +488,7 @@ namespace Bough.App.Views
         protected override void OnPointerReleased(PointerReleasedEventArgs eventArgs)
         {
             base.OnPointerReleased(eventArgs);
-            Point position = eventArgs.GetPosition(this);
+            Point position = GetPointerPosition(eventArgs);
             if (eventArgs.InitialPressMouseButton == MouseButton.Right)
             {
                 CollapseSelectionOutside(GetTextPosition(position));
@@ -494,7 +549,7 @@ namespace Bough.App.Views
                 eventArgs.Handled = true;
                 return;
             }
-            if (IsPlainText == false)
+            if (HasCaret == false)
             {
                 return;
             }
@@ -581,23 +636,28 @@ namespace Bough.App.Views
             return offsets.AsReadOnly();
         }
 
-        private void ReadLines()
+        protected void ReadLines()
         {
-            string text = DiffText;
-            if (string.IsNullOrEmpty(text) == true)
+            _lines = CreateLines();
+            if (ScrollsItself == true)
             {
-                _lines = [];
+                _offset = default;
             }
-            else
-            {
-                _lines = DiffPreviewLineReader.Read(text, IsUnifiedDiff);
-            }
-            _offset = default;
             ResetSelection();
             MeasureLines();
         }
 
-        private void MeasureLines()
+        protected virtual List<DiffPreviewLine> CreateLines()
+        {
+            string text = DiffText;
+            if (string.IsNullOrEmpty(text) == true)
+            {
+                return [];
+            }
+            return DiffPreviewLineReader.Read(text, IsUnifiedDiff);
+        }
+
+        protected virtual void MeasureLines()
         {
             _longLines.Clear();
             // The first emoji of the text can load another font, which also changes the ones measured before it.
@@ -638,9 +698,14 @@ namespace Bough.App.Views
             return textWidth;
         }
 
+        protected double GetDigitWidth()
+        {
+            return GetCharacterWidth("0", 0);
+        }
+
         private double MeasureNumberWidth(int number)
         {
-            double width = number.ToString(CultureInfo.InvariantCulture).Length * GetCharacterWidth("0", 0);
+            double width = number.ToString(CultureInfo.InvariantCulture).Length * GetDigitWidth();
             return Math.Ceiling(Math.Max(_minimumNumberWidth, width + 2 * _numberPadding));
         }
 
@@ -719,8 +784,24 @@ namespace Bough.App.Views
             return new Vector(Math.Clamp(offset.X, 0, largestX), Math.Clamp(offset.Y, 0, largestY));
         }
 
+        private Point GetPointerPosition(PointerEventArgs eventArgs)
+        {
+            Point position = eventArgs.GetPosition(this);
+            if (ScrollsItself == true)
+            {
+                return position;
+            }
+            return position - _offset;
+        }
+
         private void UpdateScroll()
         {
+            if (ScrollsItself == false)
+            {
+                InvalidateMeasure();
+                InvalidateVisual();
+                return;
+            }
             _offset = CoerceOffset(_offset);
             InvalidateVisual();
             RaiseScrollInvalidated(EventArgs.Empty);
@@ -818,7 +899,7 @@ namespace Bough.App.Views
         private void DrawLine(DrawingContext context, int lineIndex, double top, double bottom)
         {
             DiffPreviewLine line = _lines[lineIndex];
-            IBrush brush = GetLineBrush(line);
+            IBrush brush = GetLineBrush(lineIndex);
             double origin = NumberWidth + Padding.Left - _offset.X;
             List<DiffPreviewSegment> segments = GetSegments(lineIndex);
             for (int index = 0; index < segments.Count; index++)
@@ -876,7 +957,7 @@ namespace Bough.App.Views
 
         private void DrawCaret(DrawingContext context, double scale)
         {
-            if (IsPlainText == false)
+            if (HasCaret == false)
             {
                 return;
             }
@@ -908,13 +989,13 @@ namespace Bough.App.Views
             layout.Draw(context, new Point(right - _numberPadding - layout.Width, top));
         }
 
-        private IBrush GetLineBrush(DiffPreviewLine line)
+        protected virtual IBrush GetLineBrush(int lineIndex)
         {
             if (IsUnifiedDiff == false)
             {
                 return Foreground;
             }
-            switch (DiffText[line.Start])
+            switch (DiffText[_lines[lineIndex].Start])
             {
                 case '+':
                     return GetResourceBrush("BoughBrushDiffAdded");
@@ -925,7 +1006,7 @@ namespace Bough.App.Views
             }
         }
 
-        private IBrush GetResourceBrush(string key)
+        protected IBrush GetResourceBrush(string key)
         {
             if (this.TryFindResource(key, ActualThemeVariant, out object resource) == true)
             {
@@ -1294,6 +1375,10 @@ namespace Bough.App.Views
 
         private void ShowPosition(int position)
         {
+            if (ScrollsItself == false)
+            {
+                return;
+            }
             int lineIndex = GetLineIndex(position);
             double left = GetLeft(lineIndex, position);
             double top = lineIndex * LineHeight;

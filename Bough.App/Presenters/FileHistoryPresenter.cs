@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Bough.App.ViewModels;
@@ -158,21 +157,11 @@ namespace Bough.App.Presenters
                 {
                     if (_model.DiffLines.Count > 0)
                     {
-                        _model.DiffLines.Add(new HistoryDiffLineItem(string.Empty, string.Empty, string.Empty, 'H'));
+                        _model.DiffLines.Add(new HistoryDiffLineItem(0, 0, string.Empty, 'H'));
                     }
                     foreach (GitUnifiedDiffLine line in hunk.Lines)
                     {
-                        string oldNumber = string.Empty;
-                        string newNumber = string.Empty;
-                        if (line.OldLineNumber > 0)
-                        {
-                            oldNumber = line.OldLineNumber.ToString(CultureInfo.InvariantCulture);
-                        }
-                        if (line.NewLineNumber > 0)
-                        {
-                            newNumber = line.NewLineNumber.ToString(CultureInfo.InvariantCulture);
-                        }
-                        _model.DiffLines.Add(new HistoryDiffLineItem(oldNumber, newNumber, line.Text, line.Kind));
+                        _model.DiffLines.Add(new HistoryDiffLineItem(line.OldLineNumber, line.NewLineNumber, line.Text, line.Kind));
                     }
                 }
                 _model.Diff = diff;

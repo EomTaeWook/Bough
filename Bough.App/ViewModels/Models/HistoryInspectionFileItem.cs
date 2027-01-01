@@ -1,3 +1,4 @@
+using Bough.App.Interfaces;
 using Bough.App.Localization;
 using Bough.Core.Git;
 using System.Collections.ObjectModel;
@@ -5,7 +6,7 @@ using Bough.Core.Git.Models;
 
 namespace Bough.App.ViewModels.Models
 {
-    public class HistoryInspectionFileItem : ViewModelBase
+    public class HistoryInspectionFileItem : ViewModelBase, IExpandableRow
     {
         private LocalizedText _diffReasonLocalization;
         public void SetLocalizedDiffReason(LocalizedText text)

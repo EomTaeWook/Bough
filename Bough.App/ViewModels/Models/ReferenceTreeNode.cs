@@ -1,10 +1,11 @@
 using System;
 using System.Collections.ObjectModel;
+using Bough.App.Interfaces;
 using Bough.App.Internals;
 
 namespace Bough.App.ViewModels.Models
 {
-    public class ReferenceTreeNode : ViewModelBase
+    public class ReferenceTreeNode : ViewModelBase, IExpandableRow
     {
         private readonly Action<ReferenceTreeNode, bool> _expansionChanged;
         private bool _isExpanded;
@@ -121,6 +122,7 @@ namespace Bough.App.ViewModels.Models
             RefreshLocalization();
         }
 
+        public bool IsLoading { get { return false; } }
         public bool IsExpanded
         {
             get { return _isExpanded; }

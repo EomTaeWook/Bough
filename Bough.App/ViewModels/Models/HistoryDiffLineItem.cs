@@ -2,7 +2,7 @@ namespace Bough.App.ViewModels.Models
 {
     public class HistoryDiffLineItem
     {
-        public HistoryDiffLineItem(string oldNumber, string newNumber, string text, char kind)
+        public HistoryDiffLineItem(int oldNumber, int newNumber, string text, char kind)
         {
             OldNumber = oldNumber;
             NewNumber = newNumber;
@@ -10,8 +10,9 @@ namespace Bough.App.ViewModels.Models
             Kind = kind;
         }
 
-        public string OldNumber { get; }
-        public string NewNumber { get; }
+        // Zero when the line is not in that version of the file.
+        public int OldNumber { get; }
+        public int NewNumber { get; }
         public string Text { get; }
         public char Kind { get; }
         public bool IsHunk { get { return Kind == 'H'; } }

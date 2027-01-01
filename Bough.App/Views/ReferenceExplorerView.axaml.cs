@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Bough.App.ViewModels;
 using Bough.App.Localization;
@@ -35,6 +36,26 @@ namespace Bough.App.Views
             {
                 _clipboardRequestVersion++;
             };
+        }
+
+        // Only the rows on the screen exist, so the tree cannot find the row of a node that is further away.
+        private void TreeSelectionChanged(object sender, SelectionChangedEventArgs eventArgs)
+        {
+            Dispatcher.UIThread.Post(() => ScrollToTreeNode(ReferenceTree, ReferenceTree.SelectedItem), DispatcherPriority.Loaded);
+        }
+
+        private static bool ScrollToTreeNode(ItemsControl parent, object node)
+        {
+            if (node == null)
+            {
+                return false;
+            }
+            if (parent.Items.Contains(node) == true)
+            {
+                parent.ScrollIntoView(node);
+                return true;
+            }
+            return parent.GetRealizedContainers().OfType<ItemsControl>().Any(child => ScrollToTreeNode(child, node));
         }
 
         private void TreeNodeTapped(object sender, TappedEventArgs eventArgs)

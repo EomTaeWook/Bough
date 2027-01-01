@@ -15,10 +15,6 @@
     <Style Selector="GridSplitter"><Setter Property="Background" Value="{DynamicResource BoughBrushBorderStrong}" /></Style>
     <Style Selector="GridSplitter:pointerover"><Setter Property="Background" Value="{DynamicResource BoughBrushSelection}" /></Style>
     <Style Selector="GridSplitter:focus-visible"><Setter Property="Background" Value="{DynamicResource BoughBrushFocus}" /></Style>
-    <Style Selector="Border.diffLine"><Setter Property="Background" Value="{DynamicResource BoughBrushSurface}" /></Style>
-    <Style Selector="Border.diffLine.diffAdded"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffAddedSurface}" /></Style>
-    <Style Selector="Border.diffLine.diffRemoved"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffRemovedSurface}" /></Style>
-    <Style Selector="Border.diffLine.diffHunk"><Setter Property="Background" Value="{DynamicResource BoughBrushDiffHunkSurface}" /></Style>
   </Window.Styles>
   <Grid Margin="12" RowDefinitions="Auto,*,Auto" RowSpacing="16">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -83,26 +79,19 @@
           </StackPanel>
           <TextBlock x:Name="DiffMessage" Grid.Row="2" Margin="12,0,12,8" FontSize="12" TextWrapping="Wrap" />
           <ScrollViewer x:Name="DiffScroller" Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-            <Grid MinWidth="{Binding Bounds.Width, ElementName=DiffScroller, x:CompileBindings=False}">
-              <ItemsControl ItemsSource="{Binding DiffLines}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="models:HistoryDiffLineItem">
-                    <Border Classes="diffLine" Classes.diffAdded="{Binding IsAdded}" Classes.diffRemoved="{Binding IsRemoved}" Classes.diffHunk="{Binding IsHunk}" Height="22">
-                      <Grid ColumnDefinitions="50,50,*" ColumnSpacing="8" Margin="8,0">
-                        <TextBlock Text="{Binding OldNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
-                        <TextBlock Grid.Column="1" Text="{Binding NewNumber}" TextAlignment="Right" FontFamily="Cascadia Mono, Menlo, monospace" FontSize="12" LineHeight="22" Foreground="{DynamicResource BoughBrushTextSubtle}" />
-                      </Grid>
-                    </Border>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-              <controls:HistoryDiffTextBlock Lines="{Binding DiffLines}" Margin="124,0,8,0"
-                                             FontSize="14" FontFamily="Cascadia Mono, Menlo, monospace"
-                                             LineHeight="22" TextWrapping="NoWrap"
-                                             Foreground="{DynamicResource BoughBrushText}"
-                                             SelectionBrush="{DynamicResource BoughBrushSelection}"
-                                             SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}" />
-            </Grid>
+            <controls:HistoryDiffTextBlock x:Name="DiffText" Lines="{Binding DiffLines}" Cursor="IBeam"
+                                           NumberFontSize="12" MinimumNumberWidth="50" NumberSpacing="8" NumberAlignment="Right" SidePadding="8"
+                                           FontSize="14" FontFamily="Cascadia Mono, Menlo, monospace" LineHeight="22"
+                                           Foreground="{DynamicResource BoughBrushText}"
+                                           SelectionBrush="{DynamicResource BoughBrushSelection}"
+                                           SelectionForegroundBrush="{DynamicResource BoughBrushSelectionText}">
+              <controls:HistoryDiffTextBlock.ContextMenu>
+                <ContextMenu>
+                  <MenuItem x:Name="CopyDiffItem" Click="CopyDiffClicked" InputGesture="{x:Static TextBox.CopyGesture}"
+                            IsEnabled="{Binding HasSelection, ElementName=DiffText, x:CompileBindings=False}" />
+                </ContextMenu>
+              </controls:HistoryDiffTextBlock.ContextMenu>
+            </controls:HistoryDiffTextBlock>
           </ScrollViewer>
         </Grid>
       </Border>

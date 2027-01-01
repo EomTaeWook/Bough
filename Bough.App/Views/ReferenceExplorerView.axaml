@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Bough.App.ViewModels"
              xmlns:models="using:Bough.App.ViewModels.Models"
+             xmlns:controls="using:Bough.App.Controls"
              x:Class="Bough.App.Views.ReferenceExplorerView"
              x:DataType="vm:ReferenceExplorerViewModel"
              Background="{DynamicResource BoughBrushSidebar}">
@@ -59,6 +60,7 @@
 
     <TreeView x:Name="ReferenceTree" Grid.Row="1" ItemsSource="{Binding TreeRoots}"
               SelectedItem="{Binding SelectedTreeNode, Mode=TwoWay}"
+              AutoScrollToSelectedItem="False" SelectionChanged="TreeSelectionChanged"
               KeyDown="TreeKeyDown" Margin="4,8,4,8"
               Background="{DynamicResource BoughBrushSidebar}" Foreground="{DynamicResource BoughBrushText}"
               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -67,6 +69,11 @@
       <TreeView.Styles>
         <Style Selector="TreeViewItem">
           <Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}" />
+          <Setter Property="ItemsPanel">
+            <ItemsPanelTemplate>
+              <controls:VisibleRowsPanel />
+            </ItemsPanelTemplate>
+          </Setter>
           <Setter Property="Padding" Value="0" />
           <Setter Property="HorizontalAlignment" Value="Stretch" />
           <Setter Property="MinHeight" Value="32" />

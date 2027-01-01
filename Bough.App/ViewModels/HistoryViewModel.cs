@@ -22,6 +22,7 @@ namespace Bough.App.ViewModels
 {
     public class HistoryViewModel : ViewModelBase
     {
+        private const int _expandReaderCount = 4;
         private LocalizedText _previewReasonLocalization;
         private LocalizedText _errorTextLocalization;
         private LocalizedText _pageErrorTextLocalization;
@@ -1766,14 +1767,10 @@ namespace Bough.App.ViewModels
                 file.DiffLines.Clear();
                 foreach (GitUnifiedDiffHunk hunk in diff.Hunks)
                 {
-                    file.DiffLines.Add(new HistoryDiffLineItem(string.Empty, string.Empty, hunk.Header, 'H'));
+                    file.DiffLines.Add(new HistoryDiffLineItem(0, 0, hunk.Header, 'H'));
                     foreach (GitUnifiedDiffLine line in hunk.Lines)
                     {
-                        string oldNumber = string.Empty;
-                        string newNumber = string.Empty;
-                        if (line.OldLineNumber > 0) oldNumber = line.OldLineNumber.ToString();
-                        if (line.NewLineNumber > 0) newNumber = line.NewLineNumber.ToString();
-                        file.DiffLines.Add(new HistoryDiffLineItem(oldNumber, newNumber, $"{line.Kind}{line.Text}", line.Kind));
+                        file.DiffLines.Add(new HistoryDiffLineItem(line.OldLineNumber, line.NewLineNumber, $"{line.Kind}{line.Text}", line.Kind));
                     }
                 }
                 file.OnDiffLinesChanged();
@@ -1796,8 +1793,18 @@ namespace Bough.App.ViewModels
         public async Task ExpandAllAsync()
         {
             int request = ++_expandRequest;
-            HistoryInspectionFileItem[] files = VisibleChangedFiles.ToArray();
-            foreach (HistoryInspectionFileItem file in files)
+            Queue<HistoryInspectionFileItem> files = new(VisibleChangedFiles);
+            List<Task> readers = [];
+            for (int index = 0; index < _expandReaderCount; index++)
+            {
+                readers.Add(ExpandFilesAsync(files, request));
+            }
+            await Task.WhenAll(readers);
+        }
+
+        private async Task ExpandFilesAsync(Queue<HistoryInspectionFileItem> files, int request)
+        {
+            while (files.TryDequeue(out HistoryInspectionFileItem file) == true)
             {
                 if (request != _expandRequest)
                 {
