@@ -173,7 +173,7 @@ namespace Bough.App.Views
             return await dialog.ShowDialog<RemoteOperationTarget>(owner);
         }
 
-        public static async Task<RemoteOperationTarget> SelectPushAsync(Window owner, RemoteOperationsViewModel viewModel, StringHelper strings, GitErrorLocalizer errorLocalizer)
+        public static async Task<RemoteOperationTarget> SelectPushAsync(Window owner, RemoteOperationsViewModel viewModel, string scopeName, StringHelper strings, GitErrorLocalizer errorLocalizer)
         {
             GitRepository repository = viewModel.CurrentRepository;
             string currentBranch = viewModel.CurrentBranchText;
@@ -193,7 +193,7 @@ namespace Bough.App.Views
             TextBlock effect = new() { TextWrapping = TextWrapping.Wrap };
             TextBlock error = CreateError();
             Button cancel = new() { Content = strings.GetString("Cancel"), IsCancel = true };
-            Button confirm = new() { Content = strings.GetString("RemoteConfirmPushAction"), IsDefault = true };
+            Button confirm = new() { Content = strings.Format("RemotePullScopedTitle", strings.GetString("RemoteConfirmPushAction"), scopeName), IsDefault = true };
             bool validating = false;
 
             bool IsContextCurrent()

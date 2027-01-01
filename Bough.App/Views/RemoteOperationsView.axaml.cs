@@ -258,7 +258,7 @@ namespace Bough.App.Views
             }
 
             string strategyName = GetPullStrategyName(GetDefaultPullStrategy());
-            string scopeName = GetPullScopeName(GetDefaultPullIncludesSubmodules());
+            string scopeName = GetScopeName(GetDefaultPullIncludesSubmodules());
             string defaultAction = StringHelper.Format("RemotePullConfiguredDefaultAutomation", strategyName);
             string buttonName = StringHelper.Format("RemotePullScopedTitle", defaultAction, scopeName);
             string menuDefaults = StringHelper.Format("RemotePullScopedTitle", strategyName, scopeName);
@@ -415,7 +415,7 @@ namespace Bough.App.Views
 
             MenuItem CreateScope(bool includeSubmodules)
             {
-                string label = GetPullScopeName(includeSubmodules);
+                string label = GetScopeName(includeSubmodules);
                 if (includeSubmodules == defaultIncludesSubmodules)
                 {
                     label += StringHelper.GetString("RemotePullDefaultSuffix");
@@ -456,12 +456,58 @@ namespace Bough.App.Views
             {
                 return;
             }
+            if (viewModel.CanPushTo == false)
+            {
+                return;
+            }
+            if (GetRepositoryRequestVersion == null)
+            {
+                return;
+            }
 
+            GitRepository repository = viewModel.CurrentRepository;
+            int repositoryRequestVersion = GetRepositoryRequestVersion();
+            string localBranch = viewModel.CurrentBranchText;
+            string upstream = viewModel.UpstreamText;
+            bool defaultIncludesSubmodules = GetDefaultPushIncludesSubmodules();
             ContextMenu menu = new();
-            MenuItem pushTo = new() { Header = StringHelper.GetString("RemotePushChooseTarget"), IsEnabled = viewModel.CanPushTo };
-            pushTo.Click += PushToClicked;
-            menu.Items.Add(pushTo);
+            menu.Items.Add(CreateScope(false));
+            menu.Items.Add(CreateScope(true));
             OpenMenu(button, menu);
+
+            MenuItem CreateScope(bool includeSubmodules)
+            {
+                string label = GetScopeName(includeSubmodules);
+                if (includeSubmodules == defaultIncludesSubmodules)
+                {
+                    label += StringHelper.GetString("RemotePullDefaultSuffix");
+                }
+                MenuItem scope = new() { Header = label };
+                AddAction(StringHelper.GetString("RemotePushChooseTarget"), true, true);
+                if (viewModel.HasUpstream == true)
+                {
+                    scope.Items.Add(new Separator());
+                    AddAction(StringHelper.Format("RemotePushToUpstreamAction", upstream), false, viewModel.HasOutgoingCommits);
+                }
+                return scope;
+
+                void AddAction(string actionLabel, bool chooseTarget, bool enabled)
+                {
+                    // A single underscore in the branch name would be read as an access key.
+                    MenuItem action = new() { Header = actionLabel.Replace("_", "__"), IsEnabled = enabled };
+                    AutomationProperties.SetName(action, StringHelper.Format("RemotePullScopedTitle", actionLabel, label));
+                    action.Click += async delegate
+                    {
+                        if (CanStartPush(viewModel, repository, repositoryRequestVersion, localBranch, upstream) == false)
+                        {
+                            OperationNotStarted?.Invoke("RemotePushAction");
+                            return;
+                        }
+                        await RunPushAsync(viewModel, chooseTarget, includeSubmodules);
+                    };
+                    scope.Items.Add(action);
+                }
+            }
         }
 
         private static void OpenMenu(Button button, ContextMenu menu)
@@ -525,25 +571,17 @@ namespace Bough.App.Views
             {
                 return;
             }
-            await RunPushAsync(viewModel, false);
+            await RunPushAsync(viewModel, chooseTarget: false, includeSubmodules: GetDefaultPushIncludesSubmodules());
         }
 
-        private async void PushToClicked(object sender, RoutedEventArgs eventArgs)
-        {
-            if (DataContext is not RemoteOperationsViewModel viewModel)
-            {
-                return;
-            }
-            if (viewModel.CanPushTo == false)
-            {
-                return;
-            }
-            await RunPushAsync(viewModel, true);
-        }
-
-        private string GetPullScopeName(bool includeSubmodules)
+        private string GetScopeName(bool includeSubmodules)
         {
             return StringHelper.GetString(includeSubmodules ? "RemotePullScopeSubmodules" : "RemotePullScopeRepository");
+        }
+
+        private string GetPushOperationName(bool includeSubmodules)
+        {
+            return StringHelper.Format("RemotePullScopedTitle", StringHelper.GetString("RemotePushAction"), GetScopeName(includeSubmodules));
         }
 
         private bool CanStartPull(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion, string localBranch)
@@ -557,6 +595,23 @@ namespace Bough.App.Views
                 return false;
             }
             return viewModel.CanPull;
+        }
+
+        private bool CanStartPush(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion, string localBranch, string upstream)
+        {
+            if (IsCurrentOperationRequest(viewModel, repository, repositoryRequestVersion) == false)
+            {
+                return false;
+            }
+            if (viewModel.CurrentBranchText != localBranch)
+            {
+                return false;
+            }
+            if (viewModel.UpstreamText != upstream)
+            {
+                return false;
+            }
+            return viewModel.CanPushTo;
         }
 
         private async Task RunPullAsync(RemoteOperationsViewModel viewModel, GitPullStrategy strategy, bool chooseTarget, bool includeSubmodules)
@@ -573,7 +628,7 @@ namespace Bough.App.Views
             int repositoryRequestVersion = GetRepositoryRequestVersion();
             string localBranch = viewModel.CurrentBranchText;
             string strategyName = GetPullStrategyName(strategy);
-            string operationName = StringHelper.Format("RemotePullScopedTitle", StringHelper.Format("RemotePullOperationTitle", strategyName), GetPullScopeName(includeSubmodules));
+            string operationName = StringHelper.Format("RemotePullScopedTitle", StringHelper.Format("RemotePullOperationTitle", strategyName), GetScopeName(includeSubmodules));
             RemoteOperationTarget target;
             bool needsTarget = chooseTarget;
             if (viewModel.HasUpstream == false)
@@ -613,7 +668,7 @@ namespace Bough.App.Views
             await ShowOperationAsync(viewModel, request.Kind, false, operationName, $"{request.Remote}/{request.RemoteBranch} → {request.LocalBranch}", (session, token) => session.PullAsync(request.PullStrategy, request.Remote, request.RemoteBranch, request.IncludeSubmodules, token), request.IncludeSubmodules == false, true);
         }
 
-        private async Task RunPushAsync(RemoteOperationsViewModel viewModel, bool chooseTarget)
+        private async Task RunPushAsync(RemoteOperationsViewModel viewModel, bool chooseTarget, bool includeSubmodules)
         {
             GitRepository repository = viewModel.CurrentRepository;
             if (repository == null)
@@ -649,7 +704,7 @@ namespace Bough.App.Views
                 InternalDialogOpening?.Invoke();
                 try
                 {
-                    target = await RemoteTargetDialogs.SelectPushAsync(owner, viewModel, StringHelper, ErrorLocalizer);
+                    target = await RemoteTargetDialogs.SelectPushAsync(owner, viewModel, GetScopeName(includeSubmodules), StringHelper, ErrorLocalizer);
                 }
                 finally
                 {
@@ -712,8 +767,7 @@ namespace Bough.App.Views
                 OperationNotStarted?.Invoke("RemotePushAction");
                 return;
             }
-            bool includeSubmodules = GetDefaultPushIncludesSubmodules();
-            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, pushAddresses, includeSubmodules, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
+            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, GetPushOperationName(includeSubmodules), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, pushAddresses, includeSubmodules, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
             if (useTagPushWhenNoCommits == false)
             {
                 return;
@@ -758,7 +812,7 @@ namespace Bough.App.Views
 
             RemoteOperationTarget target = new(pushTarget.RemoteName, pushTarget.BranchName);
             bool includeSubmodules = GetDefaultPushIncludesSubmodules();
-            await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
+            await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, GetPushOperationName(includeSubmodules), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
                 (session, token) => PrepareAndPushAsync(session, target, false, Task.FromResult(pushTarget.PushAddresses), includeSubmodules, commitHash, token), true, false, closeOnNoNewCommits: true);
             return true;
         }
