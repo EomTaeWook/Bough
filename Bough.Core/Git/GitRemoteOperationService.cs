@@ -465,6 +465,11 @@ namespace Bough.Core.Git
                 throw new GitException("RemotePullFileExists", null, GitOwnFileService.FormatFiles(ownFiles));
             }
             await VerifyStateAsync(repository, current, cancellationToken);
+            // Another program can start a merge while the fetch runs.
+            if (await IsMergingAsync(repository, cancellationToken) == true)
+            {
+                throw new GitException("RemotePullMergeUnfinished", null, Array.Empty<object>());
+            }
 
             string[] arguments = new string[] { "-c", "submodule.recurse=false", "merge", "--ff-only", incomingHash };
             if (strategy == GitPullStrategy.Merge)

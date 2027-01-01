@@ -129,11 +129,24 @@ namespace Bough.Core.Git
                 files.Add(new GitWorktreeFile(path, originalPath, indexStatus, worktreeStatus, isSubmodule));
             }
 
-            string mergeCommitMessage = await ReadMergeCommitMessageAsync(repository, cancellationToken);
+            GitCommandResult messagePathResult = await _runner.RunAsync(repository.RootPath, _mergeMessagePathArguments, false, cancellationToken);
+            string mergeMessagePath = Path.GetFullPath(messagePathResult.Output.TrimEnd('\r', '\n'), repository.RootPath);
+            string mergeHeadPath = Path.Combine(Path.GetDirectoryName(mergeMessagePath), "MERGE_HEAD");
+            // The head comes first, so a merge that is replaced while its message is read does not match at the commit.
+            string mergeHead = (await ReadMergeFileAsync(mergeHeadPath, cancellationToken)).Trim();
+            string mergeCommitMessage = string.Empty;
+            if (mergeHead.Length > 0)
+            {
+                mergeCommitMessage = await ReadMergeFileAsync(mergeMessagePath, cancellationToken);
+                if (File.Exists(mergeHeadPath) == false)
+                {
+                    mergeHead = string.Empty;
+                    mergeCommitMessage = string.Empty;
+                }
+            }
             GitWorktreeFile[] stagedFiles = files.Where(file => file.IsStaged).ToArray();
             Dictionary<string, string> indexEntries = await GetDiscardIndexEntriesAsync(repository, stagedFiles, cancellationToken);
-            bool isMerging = mergeCommitMessage != null;
-            return new GitWorktreeStatus(files, mergeCommitMessage ?? string.Empty, headCommitHash, indexEntries, isMerging);
+            return new GitWorktreeStatus(files, mergeCommitMessage, headCommitHash, indexEntries, mergeHead);
         }
 
         // Git tracks files, so a tracked change that is a folder on the disk is a submodule.
@@ -174,26 +187,16 @@ namespace Bough.Core.Git
             throw new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
         }
 
-        // Null means that no merge is in progress. A merge without a prepared message gives an empty text.
-        private async Task<string> ReadMergeCommitMessageAsync(GitRepository repository, CancellationToken cancellationToken)
+        private static async Task<string> ReadMergeFileAsync(string path, CancellationToken cancellationToken)
         {
-            GitCommandResult pathResult = await _runner.RunAsync(repository.RootPath, _mergeMessagePathArguments, false, cancellationToken);
-            string messagePath = Path.GetFullPath(pathResult.Output.TrimEnd('\r', '\n'), repository.RootPath);
-            string mergeHeadPath = Path.Combine(Path.GetDirectoryName(messagePath), "MERGE_HEAD");
-            if (File.Exists(mergeHeadPath) == false)
+            if (File.Exists(path) == false)
             {
-                return null;
+                return string.Empty;
             }
 
             try
             {
-                string message = await File.ReadAllTextAsync(messagePath, _mergeMessageEncoding, cancellationToken);
-                if (File.Exists(mergeHeadPath) == false)
-                {
-                    return null;
-                }
-
-                return message;
+                return await File.ReadAllTextAsync(path, _mergeMessageEncoding, cancellationToken);
             }
             catch (FileNotFoundException)
             {
@@ -205,15 +208,15 @@ namespace Bough.Core.Git
             }
             catch (IOException exception)
             {
-                throw new GitException("WorkingMergeMessageReadFailed", exception, messagePath, exception.Message);
+                throw new GitException("WorkingMergeMessageReadFailed", exception, path, exception.Message);
             }
             catch (UnauthorizedAccessException exception)
             {
-                throw new GitException("WorkingMergeMessageReadFailed", exception, messagePath, exception.Message);
+                throw new GitException("WorkingMergeMessageReadFailed", exception, path, exception.Message);
             }
             catch (DecoderFallbackException exception)
             {
-                throw new GitException("WorkingMergeMessageReadFailed", exception, messagePath, exception.Message);
+                throw new GitException("WorkingMergeMessageReadFailed", exception, path, exception.Message);
             }
         }
 
@@ -1648,7 +1651,7 @@ namespace Bough.Core.Git
             {
                 throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
             }
-            if (expectedStatus.IsMerging != status.IsMerging)
+            if (expectedStatus.MergeHead != status.MergeHead)
             {
                 throw new GitException("LocalSelectionSetChanged", null, Array.Empty<object>());
             }

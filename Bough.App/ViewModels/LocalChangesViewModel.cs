@@ -1756,7 +1756,7 @@ namespace Bough.App.ViewModels
             }
             if (amend == true)
             {
-                expectedStatus = new GitWorktreeStatus(expectedStatus.Files, expectedStatus.MergeCommitMessage, _amendHeadCommitHash, expectedStatus.IndexEntries, expectedStatus.IsMerging);
+                expectedStatus = new GitWorktreeStatus(expectedStatus.Files, expectedStatus.MergeCommitMessage, _amendHeadCommitHash, expectedStatus.IndexEntries, expectedStatus.MergeHead);
             }
             // Read now, because the commit can wait for earlier work and the upstream or its address can change by then.
             Task<GitPushTarget> pushTarget = Task.FromResult<GitPushTarget>(null);
