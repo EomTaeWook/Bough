@@ -395,7 +395,7 @@ namespace Bough.App.Presenters
             return Task.Run(() => _service.GetUpstreamPushTargetAsync(repository, shownState, includeSubmodules));
         }
 
-        public async Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null)
+        public async Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
             string remote = target.RemoteName;
             string branch = target.BranchName;
@@ -407,6 +407,37 @@ namespace Bough.App.Presenters
             }
             return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
+                IReadOnlyList<GitLargeFileCandidate> rejectedFiles = await Task.Run(() => _service.FindRejectedPushFilesAsync(repository, state, target, token), token);
+                string rejectedPaths = string.Join(", ", rejectedFiles.Select(file => file.Path));
+                if (rejectedFiles.Count > 0)
+                {
+                    bool accepted = false;
+                    if (_model.LfsPushConfirmation != null)
+                    {
+                        accepted = await _model.LfsPushConfirmation(rejectedFiles, token);
+                    }
+                    token.ThrowIfCancellationRequested();
+                    if (accepted == false)
+                    {
+                        return new OperationExecutionResult(new LocalizedText("RemotePushLargeFilesStopped", rejectedPaths), RemoteOperationOutcome.Canceled);
+                    }
+
+                    _model.SetLocalizedOperationStageText(new LocalizedText("RemotePushLfsConverting"));
+                    _model.HasRewrittenCommits = true;
+                    try
+                    {
+                        state = await Task.Run(() => _service.ConvertRejectedPushFilesAsync(repository, state, target, rejectedFiles, token), token);
+                    }
+                    finally
+                    {
+                        _model.OperationStageText = string.Empty;
+                    }
+                    if (expectedCommitHash != null)
+                    {
+                        expectedCommitHash = state.HeadHash;
+                    }
+                }
+
                 bool pushed;
                 try
                 {
@@ -424,12 +455,17 @@ namespace Bough.App.Presenters
                 {
                     return new OperationExecutionResult(new LocalizedText("RemotePushNoNewCommits"), RemoteOperationOutcome.NoNewCommits);
                 }
+                LocalizedText completion = new("RemotePushCompleted", remote, branch);
                 if (submodulePush?.SentPaths.Count > 0)
                 {
-                    return new OperationExecutionResult(new LocalizedText("RemotePushCompletedWithSubmodules", remote, branch, string.Join(", ", submodulePush.SentPaths)), RemoteOperationOutcome.Succeeded);
+                    completion = new LocalizedText("RemotePushCompletedWithSubmodules", remote, branch, string.Join(", ", submodulePush.SentPaths));
                 }
-                return new OperationExecutionResult(new LocalizedText("RemotePushCompleted", remote, branch), RemoteOperationOutcome.Succeeded);
-            });
+                if (rejectedFiles.Count > 0)
+                {
+                    completion = new LocalizedText("RemotePushCompletedWithLfs", completion, rejectedPaths);
+                }
+                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded);
+            }, cancellationToken);
         }
 
         // The submodules that were sent stay on their remotes, so the message has to name them.

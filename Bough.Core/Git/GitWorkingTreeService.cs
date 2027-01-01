@@ -37,10 +37,12 @@ namespace Bough.Core.Git
         private static readonly string[] _unstageHunkArguments = new string[] { "-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--reverse", "--whitespace=nowarn", "-p1", "-" };
         private static readonly Encoding _mergeMessageEncoding = new UTF8Encoding(false, true);
         private readonly GitCommandRunner _runner;
+        private readonly GitLfsService _lfsService;
 
-        public GitWorkingTreeService(GitCommandRunner runner)
+        public GitWorkingTreeService(GitCommandRunner runner, GitLfsService lfsService)
         {
             _runner = runner;
+            _lfsService = lfsService;
             Ignore = new GitIgnoreService(this, runner);
         }
 
@@ -1369,7 +1371,8 @@ namespace Bough.Core.Git
             return await PrepareStagePlanAsync(repository, null, cancellationToken);
         }
 
-        public async Task ApplyStagePlanAsync(GitRepository repository, GitStagePlan plan, CancellationToken cancellationToken = default)
+        // useLfs puts the large files of the plan into Git LFS.
+        public async Task ApplyStagePlanAsync(GitRepository repository, GitStagePlan plan, bool useLfs, CancellationToken cancellationToken = default)
         {
             if (plan == null)
             {
@@ -1388,10 +1391,20 @@ namespace Bough.Core.Git
             }
             else
             {
-                await Task.Run(() => VerifyStageFiles(repository, plan.Files, cancellationToken), cancellationToken);
+                IReadOnlyList<GitLargeFileCandidate> largeFiles = await Task.Run(() => VerifyStageFiles(repository, plan.Files, cancellationToken), cancellationToken);
+                largeFiles = await _lfsService.FindFilesOutsideLfsAsync(repository.RootPath, largeFiles, cancellationToken);
+                if (largeFiles.Count > 0)
+                {
+                    throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
+                }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (useLfs == true)
+            {
+                await StageWithLfsAsync(repository, current, cancellationToken);
+                return;
+            }
             if (plan.SelectedPaths != null)
             {
                 if (plan.SelectedPaths.Count == 1)
@@ -1404,9 +1417,32 @@ namespace Bough.Core.Git
             await StageFilesAsync(repository, current.Files, cancellationToken);
         }
 
-        // The plan was read just now and had no large file. Another program can still have removed a file or made it large.
-        private static void VerifyStageFiles(GitRepository repository, IReadOnlyList<GitWorktreeFile> files, CancellationToken cancellationToken)
+        private async Task StageWithLfsAsync(GitRepository repository, GitStagePlan plan, CancellationToken cancellationToken)
         {
+            List<GitWorktreeFile> files = [.. plan.Files];
+            if (files.Any(file => file.Path == GitLfsService.AttributesFileName) == false)
+            {
+                // The rules go into this file and it is staged as a whole. Changes that the user did not select must not go along.
+                GitWorktreeStatus status = await GetStatusAsync(repository, cancellationToken);
+                GitWorktreeFile attributes = status.Files.FirstOrDefault(file => file.Path == GitLfsService.AttributesFileName);
+                if (attributes != null)
+                {
+                    if (attributes.IsUnstaged == true || attributes.IsConflict == true)
+                    {
+                        throw new GitException("LfsAttributesChanged", null, Array.Empty<object>());
+                    }
+                }
+                files.Add(new GitWorktreeFile(GitLfsService.AttributesFileName, string.Empty, '?', '?'));
+            }
+            await _lfsService.TrackFilesAsync(repository.RootPath, plan.LargeFiles, cancellationToken);
+            await StageFilesAsync(repository, files, cancellationToken);
+        }
+
+        // The plan was read just now and had no large file. Another program can still have removed a file or made it large.
+        // Returns the large new files.
+        private static IReadOnlyList<GitLargeFileCandidate> VerifyStageFiles(GitRepository repository, IReadOnlyList<GitWorktreeFile> files, CancellationToken cancellationToken)
+        {
+            List<GitLargeFileCandidate> largeFiles = [];
             foreach (GitWorktreeFile file in files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -1423,11 +1459,13 @@ namespace Bough.Core.Git
                 {
                     throw new GitException("WorkingStageStateChanged", exception, Array.Empty<object>());
                 }
-                if (FindLargeNewFile(repository, file) != null)
+                GitLargeFileCandidate largeFile = FindLargeNewFile(repository, file);
+                if (largeFile != null)
                 {
-                    throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
+                    largeFiles.Add(largeFile);
                 }
             }
+            return largeFiles;
         }
 
         // Returns null when the file is not new or not large.
@@ -1533,7 +1571,8 @@ namespace Bough.Core.Git
 
             files.Sort((left, right) => StringComparer.Ordinal.Compare(left.Path, right.Path));
             largeFiles.Sort((left, right) => StringComparer.Ordinal.Compare(left.Path, right.Path));
-            return new GitStagePlan(files, largeFiles, selectedPaths);
+            // A file that already goes to Git LFS does not make the commit large, so there is nothing to ask.
+            return new GitStagePlan(files, await _lfsService.FindFilesOutsideLfsAsync(repository.RootPath, largeFiles, cancellationToken), selectedPaths);
         }
 
         private static bool StagePlansMatch(GitStagePlan expected, GitStagePlan actual)

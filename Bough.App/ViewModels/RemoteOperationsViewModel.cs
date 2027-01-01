@@ -204,6 +204,10 @@ namespace Bough.App.ViewModels
         }
 
         public event Action<GitRepository> OperationCompleted;
+        // Asks whether files that the server does not accept go to Git LFS.
+        internal Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> LfsPushConfirmation { get; set; }
+        // A push that puts files into Git LFS also replaces files in the working folder.
+        internal bool HasRewrittenCommits { get; set; }
         public ReadOnlyObservableCollection<string> Remotes { get; }
         public GitRepository CurrentRepository { get { return _repository; } internal set { _repository = value; } }
         public RemoteOperationStateSnapshot LatestOperationStateSnapshot { get; internal set; }
@@ -545,9 +549,9 @@ namespace Bough.App.ViewModels
             return _executionPresenter.GetUpstreamPushTargetAsync(repository, includeSubmodules);
         }
 
-        public Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null)
+        public Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
-            return _executionPresenter.PushAsync(target, targetConfirmed, expectedCommitHash);
+            return _executionPresenter.PushAsync(target, targetConfirmed, expectedCommitHash, cancellationToken);
         }
 
         public Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)

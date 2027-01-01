@@ -73,7 +73,7 @@ namespace Bough.App.Presenters
                                 {
                                     try
                                     {
-                                        await _operationFinished(completedRepository, _session.LatestOperationStateSnapshot, worktreeMayChange, _repositoryRequestVersion);
+                                        await _operationFinished(completedRepository, _session.LatestOperationStateSnapshot, worktreeMayChange || _session.HasRewrittenCommits, _repositoryRequestVersion);
                                     }
                                     catch (Exception exception)
                                     {

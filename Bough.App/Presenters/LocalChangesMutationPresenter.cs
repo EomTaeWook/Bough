@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bough.App.Threading;
+using Bough.App.Internals;
 using Bough.App.Localization;
 using Bough.App.ViewModels;
 using Bough.Core.Git;
@@ -106,23 +107,25 @@ namespace Bough.App.Presenters
                 }
 
                 _workingTreeService.ValidateSelectedFiles(expectedFiles, plan.Files, false);
+                bool useLfs = false;
                 if (plan.LargeFiles.Count > 0)
                 {
-                    Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> confirm = screen.LargeFileConfirmation;
+                    Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<LargeFileChoice>> confirm = screen.LargeFileConfirmation;
                     if (confirm == null)
                     {
                         throw new GitException("LocalLargeStageRequiresConfirmation", null, Array.Empty<object>());
                     }
 
-                    bool accepted = await confirm(plan.LargeFiles, token);
-                    if (accepted == false)
+                    LargeFileChoice choice = await confirm(plan.LargeFiles, token);
+                    if (choice == LargeFileChoice.Cancel)
                     {
                         return false;
                     }
+                    useLfs = choice == LargeFileChoice.UseLfs;
                 }
 
                 token.ThrowIfCancellationRequested();
-                await _workingTreeService.ApplyStagePlanAsync(repository, plan, token);
+                await _workingTreeService.ApplyStagePlanAsync(repository, plan, useLfs, token);
                 return true;
             }, preferredPath, true, cancellationToken));
         }

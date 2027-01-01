@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Bough.App.Commands;
+using Bough.App.Internals;
 using Bough.App.Localization;
 using Bough.App.Presenters;
 using Bough.Core.Git;
@@ -139,8 +140,8 @@ namespace Bough.App.ViewModels
         internal event Action<string, Task<GitPushTarget>> Committed;
         internal Func<GitRepository, Task<GitPushTarget>> ReadPushTargetAsync { get; set; }
 
-        public event Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> ConfirmLargeFilesRequested;
-        internal Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<bool>> LargeFileConfirmation { get { return ConfirmLargeFilesRequested; } }
+        public event Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<LargeFileChoice>> ConfirmLargeFilesRequested;
+        internal Func<IReadOnlyList<GitLargeFileCandidate>, CancellationToken, Task<LargeFileChoice>> LargeFileConfirmation { get { return ConfirmLargeFilesRequested; } }
 
         public event Func<IReadOnlyList<GitDiscardPlan>, CancellationToken, Task<bool>> ConfirmDiscardRequested;
 
@@ -363,7 +364,9 @@ namespace Bough.App.ViewModels
 
         public string LargeStageCancelText { get { return _stringHelper.GetString("ReferenceCancel"); } }
 
-        public string GetLargeStageDescription(int count) { return _stringHelper.Format("LargeStageDescription", count); }
+        public string LargeStageLfsText { get { return _stringHelper.GetString("LargeStageLfsAction"); } }
+
+        public string GetLargeStageDescription(int count) { return _stringHelper.Format("LargeStageDescription", count) + "\n\n" + _stringHelper.GetString("LargeStageLfsHint"); }
 
         public string UnstageSelectedText { get { return _stringHelper.GetString("UnstageSelected"); } }
 

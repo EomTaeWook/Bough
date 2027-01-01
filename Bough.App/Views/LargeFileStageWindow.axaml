@@ -33,6 +33,7 @@
     </ListBox>
     <WrapPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" ItemSpacing="8" LineSpacing="8">
       <Button x:Name="CancelButton" Click="CancelClicked" IsCancel="True" />
+      <Button x:Name="LfsButton" Click="LfsClicked" />
       <Button x:Name="ContinueButton" Click="ContinueClicked" Classes="primary" />
     </WrapPanel>
   </Grid>

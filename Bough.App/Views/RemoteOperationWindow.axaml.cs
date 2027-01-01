@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Automation;
@@ -51,6 +52,7 @@ namespace Bough.App.Views
             _repositoryRoot = repositoryRoot;
             _operationQueue.StateChanged += OperationQueueStateChanged;
             _closeOnSuccess = closeOnSuccess;
+            viewModel.LfsPushConfirmation = ConfirmLfsPushAsync;
             DataContext = viewModel;
             Title = operationName;
             OperationNameText.Text = operationName;
@@ -144,6 +146,13 @@ namespace Bough.App.Views
             }
             CloseButton.IsVisible = true;
             CloseButton.Focus();
+        }
+
+        private async Task<bool> ConfirmLfsPushAsync(IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        {
+            LargeFileStageWindow window = new(files, _strings.GetString("RemotePushLargeFilesTitle"), _strings.Format("RemotePushLargeFilesDescription", files.Count), null, _strings.GetString("RemotePushLfsAction"), _strings.GetString("ReferenceCancel"));
+            LargeFileChoice choice = await window.ShowForAsync(this, cancellationToken);
+            return choice == LargeFileChoice.UseLfs;
         }
 
         private void ElapsedTick(object sender, EventArgs eventArgs)

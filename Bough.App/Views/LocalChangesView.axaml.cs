@@ -12,6 +12,7 @@ using Bough.App.ViewModels;
 using Bough.Core.Git;
 using Bough.Core.Git.Models;
 using Bough.Core.Internals;
+using Bough.App.Internals;
 
 namespace Bough.App.Views
 {
@@ -323,19 +324,19 @@ namespace Bough.App.Views
             _confirmationSource = null;
         }
 
-        private async Task<bool> ConfirmLargeFilesAsync(IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        private async Task<LargeFileChoice> ConfirmLargeFilesAsync(IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
         {
             if (DataContext is not LocalChangesViewModel viewModel)
             {
-                return false;
+                return LargeFileChoice.Cancel;
             }
 
             if (TopLevel.GetTopLevel(this) is not Window owner)
             {
-                return false;
+                return LargeFileChoice.Cancel;
             }
 
-            LargeFileStageWindow window = new(files, viewModel.LargeStageTitleText, viewModel.GetLargeStageDescription(files.Count), viewModel.LargeStageContinueText, viewModel.LargeStageCancelText);
+            LargeFileStageWindow window = new(files, viewModel.LargeStageTitleText, viewModel.GetLargeStageDescription(files.Count), viewModel.LargeStageContinueText, viewModel.LargeStageLfsText, viewModel.LargeStageCancelText);
             return await window.ShowForAsync(owner, cancellationToken);
         }
 

@@ -38,8 +38,9 @@ If you closed the conflict window, reopen it from the conflicted file list in **
 
 ## Remotes and references
 
-- Use **Fetch**, **Pull**, and **Push** at the top. Open the arrow menus to choose a different target or Pull strategy. If an operation fails, its popup shows the details.
-- Set the default Pull strategy and scope, and enable automatic remote checks under **Settings → General**. Remote checks report incoming commits. Run Pull to update your working files. Turn on **Push automatically when committing** to push the current branch to its upstream right after you commit in Local Changes. It is off by default.
+- Use **Fetch**, **Pull**, and **Push** at the top. Open the arrow menus to choose a different target or Pull strategy. In the Push menu you can also choose **Current repository only** or **Include submodules** for this push. If an operation fails, its popup shows the details.
+- Set the default Pull strategy and scope and the default Push scope, and enable automatic remote checks under **Settings → General**. The default Push scope is **Include submodules**: Bough first sends the submodule commits that your commit uses and that are not on their remotes yet. If a submodule cannot be sent, the current repository is not sent either. Remote checks report incoming commits. Run Pull to update your working files. Turn on **Push automatically when committing** to push the current branch to its upstream right after you commit in Local Changes. It is off by default.
+- GitHub does not accept files over 100 MiB. If the commits to push have such a file, Bough tells you before it pushes. Choose **Move to Git LFS and push** to make the unsent commits again and push them. Their hashes change. For new files of 10 MiB or more, you can also choose **Stage with Git LFS** when you stage them. [Git LFS](https://git-lfs.com) must be installed.
 - Open **Accounts and authentication** in Settings to see URLs and authentication for each remote. Bough shows separate fetch and push URLs when they differ. Expand **Remote URL details** to inspect a separate push URL setting or a URL rewrite.
 - Manage branches, tags, and stashes under **Git references** in the sidebar. To push a tag on its own, right-click it and choose the remote. To work inside a submodule, right-click it and choose **Open repository**.
 

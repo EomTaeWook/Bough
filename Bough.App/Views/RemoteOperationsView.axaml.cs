@@ -825,7 +825,7 @@ namespace Bough.App.Views
                 return false;
             }
             GitPushTarget expectedTarget = await pushTarget.WaitAsync(cancellationToken);
-            return await session.PushAsync(expectedTarget, confirmed, expectedCommitHash);
+            return await session.PushAsync(expectedTarget, confirmed, expectedCommitHash, cancellationToken);
         }
 
         private bool IsCurrentOperationRequest(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion)

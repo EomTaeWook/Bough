@@ -76,6 +76,13 @@ namespace Bough.App.Internals
         Push
     }
 
+    public enum LargeFileChoice
+    {
+        Cancel,
+        Continue,
+        UseLfs
+    }
+
     public enum StashMutationKind
     {
         Save,

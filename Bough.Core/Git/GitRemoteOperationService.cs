@@ -18,6 +18,7 @@ namespace Bough.Core.Git
         private readonly GitReferenceService _referenceService;
         private readonly GitOwnFileService _ownFileService;
         private readonly GitOperationQueue _operationQueue;
+        private readonly GitLfsService _lfsService;
         private static readonly string[] _operationMarkers = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START", "index.lock", "HEAD.lock"];
         private const int _submoduleReaderCount = 4;
         private const string _submodulePathPattern = "^submodule\\..*\\.path$";
@@ -31,12 +32,13 @@ namespace Bough.Core.Git
         private static readonly string[] _fetchHeadArguments = new string[] { "rev-parse", "--verify", "FETCH_HEAD^{commit}" };
         private static readonly string[] _remoteReferencesArguments = new string[] { "for-each-ref", "--format=%(refname:short)%00%(objectname)", "refs/remotes", "refs/tags" };
 
-        public GitRemoteOperationService(GitCommandRunner runner, GitReferenceService referenceService, GitOwnFileService ownFileService, GitOperationQueue operationQueue)
+        public GitRemoteOperationService(GitCommandRunner runner, GitReferenceService referenceService, GitOwnFileService ownFileService, GitOperationQueue operationQueue, GitLfsService lfsService)
         {
             _runner = runner;
             _referenceService = referenceService;
             _ownFileService = ownFileService;
             _operationQueue = operationQueue;
+            _lfsService = lfsService;
         }
 
         public async Task<GitRemoteState> GetStateAsync(GitRepository repository, CancellationToken cancellationToken = default)
@@ -1253,6 +1255,32 @@ namespace Bough.Core.Git
             return await GetPushTargetAsync(repository, state.UpstreamRemote, state.UpstreamBranch, includeSubmodules, cancellationToken);
         }
 
+        // Lists the unsent files because of which the server would stop this push.
+        public async Task<IReadOnlyList<GitLargeFileCandidate>> FindRejectedPushFilesAsync(GitRepository repository, GitRemoteState state, GitPushTarget target, CancellationToken cancellationToken = default)
+        {
+            // The push itself stops in these two states and tells why.
+            if (state.IsDetached == true)
+            {
+                return [];
+            }
+            if (state.HeadHash.Length == 0)
+            {
+                return [];
+            }
+            return await _lfsService.FindRejectedFilesAsync(repository.RootPath, state.HeadHash, ResolveRemote(state, target.RemoteName), target.PushAddresses, cancellationToken);
+        }
+
+        // Puts these files into Git LFS and returns the state with the new commits.
+        public async Task<GitRemoteState> ConvertRejectedPushFilesAsync(GitRepository repository, GitRemoteState expected, GitPushTarget target, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken = default)
+        {
+            // The question about the files can stay open for a long time.
+            GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
+            string remote = ResolveRemote(current, target.RemoteName);
+            await VerifyPushAddressesAsync(repository, remote, target, cancellationToken);
+            await _lfsService.ConvertUnsentFilesAsync(repository.RootPath, current.HeadHash, remote, files, cancellationToken);
+            return await GetStateAsync(repository, cancellationToken);
+        }
+
         // submodulePush is needed when the target was read with the submodules.
         public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, GitPushTarget target, bool firstPushConfirmed, GitSubmodulePush submodulePush = null, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
@@ -1335,7 +1363,7 @@ namespace Bough.Core.Git
         private async Task PushSubmodulesAsync(GitRepository repository, string remote, string commit, GitPushTarget target, IReadOnlyList<GitSubmoduleCommit> submodules, GitSubmodulePush submodulePush, CancellationToken cancellationToken)
         {
             List<GitSubmoduleCommit> unsent = [];
-            await AddUnsentSubmodulesAsync(repository.RootPath, commit, submodules, string.Empty, target.SubmoduleSettings, unsent, cancellationToken);
+            await AddUnsentSubmodulesAsync(repository.RootPath, remote, commit, submodules, string.Empty, target.SubmoduleSettings, unsent, cancellationToken);
             if (unsent.Count == 0)
             {
                 return;
@@ -1353,26 +1381,32 @@ namespace Bough.Core.Git
         }
 
         // Adds the submodules of a submodule before it. The added paths start at the repository that is pushed.
-        private async Task AddUnsentSubmodulesAsync(string root, string commit, IReadOnlyList<GitSubmoduleCommit> submodules, string parentPath, IReadOnlyDictionary<string, GitSubmodulePushSettings> requestedSettings, List<GitSubmoduleCommit> unsent, CancellationToken cancellationToken)
+        private async Task AddUnsentSubmodulesAsync(string root, string remote, string commit, IReadOnlyList<GitSubmoduleCommit> submodules, string parentPath, IReadOnlyDictionary<string, GitSubmodulePushSettings> requestedSettings, List<GitSubmoduleCommit> unsent, CancellationToken cancellationToken)
         {
             foreach (GitSubmoduleCommit submodule in submodules)
             {
                 GitSubmodulePushSettings requested = requestedSettings.GetValueOrDefault(submodule.RootPath);
-                if (await NeedsSubmodulePushAsync(root, commit, submodule, requested, cancellationToken) == false)
+                if (await NeedsSubmodulePushAsync(root, remote, commit, submodule, requested, cancellationToken) == false)
                 {
                     continue;
                 }
 
                 GitSubmoduleCommit found = new(parentPath + submodule.Path, submodule.CommitHash, submodule.RootPath);
+                string[] destination = await GetSubmoduleDestinationAsync(found, requested, cancellationToken);
                 IReadOnlyList<GitSubmoduleCommit> children = await ReadSubmoduleCommitsAsync(found.RootPath, found.CommitHash, cancellationToken);
-                await AddUnsentSubmodulesAsync(found.RootPath, found.CommitHash, children, found.Path + "/", requestedSettings, unsent, cancellationToken);
-                await GetSubmoduleDestinationAsync(found, requested, cancellationToken);
+                await AddUnsentSubmodulesAsync(found.RootPath, destination[0], found.CommitHash, children, found.Path + "/", requestedSettings, unsent, cancellationToken);
+                IReadOnlyList<GitLargeFileCandidate> rejectedFiles = await _lfsService.FindRejectedFilesAsync(found.RootPath, found.CommitHash, destination[0], requested.PushAddresses.GetValueOrDefault(destination[0], string.Empty), cancellationToken);
+                if (rejectedFiles.Count > 0)
+                {
+                    // Other commits for these files would also need another commit of the parent, so the user does it in the submodule.
+                    throw new GitException("RemotePushSubmoduleLargeFiles", null, found.Path, string.Join(", ", rejectedFiles.Select(file => file.Path)));
+                }
                 unsent.Add(found);
             }
         }
 
         // Tells whether others would miss the commit of the submodule when only its parent is sent.
-        private async Task<bool> NeedsSubmodulePushAsync(string parentRoot, string parentCommit, GitSubmoduleCommit submodule, GitSubmodulePushSettings requested, CancellationToken cancellationToken)
+        private async Task<bool> NeedsSubmodulePushAsync(string parentRoot, string parentRemote, string parentCommit, GitSubmoduleCommit submodule, GitSubmodulePushSettings requested, CancellationToken cancellationToken)
         {
             GitCommandResult anywhere = await _runner.RunWithoutRemoteAccessAsync(submodule.RootPath, ["rev-list", "--max-count=1", submodule.CommitHash, "--not", "--remotes"], cancellationToken);
             if (anywhere.ExitCode != 0)
@@ -1409,7 +1443,13 @@ namespace Bough.Core.Git
             if (onSomeRemote == true || destinations.Count != 1)
             {
                 // When an earlier push already published this state, it must not stop a push that does not touch the submodule.
-                string changed = await ReadPullSubmoduleCommandAsync(parentRoot, ["--literal-pathspecs", "rev-list", "--max-count=1", parentCommit, "--not", "--remotes", "--", submodule.Path], cancellationToken);
+                string publishedReferences = "--remotes";
+                if (destinations.Count == 1)
+                {
+                    // The parent can be on a personal copy already and go to the shared remote now.
+                    publishedReferences = "--remotes=" + parentRemote;
+                }
+                string changed = await ReadPullSubmoduleCommandAsync(parentRoot, ["--literal-pathspecs", "rev-list", "--max-count=1", parentCommit, "--not", publishedReferences, "--", submodule.Path], cancellationToken);
                 if (changed.Length == 0)
                 {
                     return false;

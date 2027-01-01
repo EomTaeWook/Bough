@@ -7858,5 +7858,107 @@
     "Name": "RemotePushSubmoduleDestinationChanged",
     "Kor": "서브모듈을 보낼 곳이 Push를 누른 때와 달라 현재 저장소도 보내지 않았습니다: {0}. 서브모듈의 원격과 브랜치를 확인하고 다시 Push하세요. 계속 멈추면 서브모듈을 열어 먼저 Push하세요.",
     "Eng": "The submodule would go to another place than when you started the push, so the current repository was not pushed either: {0}. Check the remote and the branch of the submodule and push again. If it stops again, open the submodule and push it first."
+  },
+  {
+    "Id": 3411,
+    "Name": "LfsNotInstalled",
+    "Kor": "Git LFS를 실행할 수 없습니다. git-lfs.com에서 Git LFS를 설치한 뒤 다시 시도하세요.",
+    "Eng": "Git LFS cannot run. Install Git LFS from git-lfs.com and try again."
+  },
+  {
+    "Id": 3412,
+    "Name": "LfsSetupFailed",
+    "Kor": "이 저장소에 Git LFS를 설정하지 못했습니다. 이미 있는 Git 훅과 겹치면 훅을 합친 뒤 다시 시도하세요.\n{0}",
+    "Eng": "Git LFS could not be set up in this repository. If it conflicts with an existing Git hook, combine the hooks and try again.\n{0}"
+  },
+  {
+    "Id": 3413,
+    "Name": "LfsConvertUncommittedChanges",
+    "Kor": "커밋하지 않은 변경이 있어 Git LFS로 바꾸지 않았고 Push도 하지 않았습니다: {0}. 변경을 커밋하거나 스태시한 뒤 다시 Push하세요.",
+    "Eng": "The files were not moved to Git LFS and nothing was pushed because there are uncommitted changes: {0}. Commit or stash them and push again."
+  },
+  {
+    "Id": 3414,
+    "Name": "LfsConvertAlreadySent",
+    "Kor": "큰 파일이 든 커밋을 이미 다른 원격에 보내서 Git LFS로 바꾸지 않았고 Push도 하지 않았습니다. 이 커밋을 바꾸면 다른 원격의 기록과 달라집니다. 바꾸려면 명령줄에서 git lfs migrate import를 사용하세요.",
+    "Eng": "The files were not moved to Git LFS and nothing was pushed because the commits with the large files are already on another remote. Changing them would make the history differ from that remote. To change them anyway, use git lfs migrate import on the command line."
+  },
+  {
+    "Id": 3415,
+    "Name": "LfsConvertFailed",
+    "Kor": "Git LFS로 바꾸지 못해 Push하지 않았습니다. 작업 세부 정보를 확인하세요.",
+    "Eng": "The files could not be moved to Git LFS, so nothing was pushed. See the operation details."
+  },
+  {
+    "Id": 3416,
+    "Name": "LfsAttributesChanged",
+    "Kor": ".gitattributes에 스테이징하지 않은 변경이 있어 Git LFS로 스테이징하지 않았습니다. LFS 설정도 이 파일에 적어 함께 스테이징해야 하므로, .gitattributes를 먼저 스테이징하거나 함께 선택하세요.",
+    "Eng": "The files were not staged with Git LFS because .gitattributes has unstaged changes. The LFS rules go into that file and are staged with it, so stage .gitattributes first or select it too."
+  },
+  {
+    "Id": 3417,
+    "Name": "LargeStageLfsAction",
+    "Kor": "Git LFS로 스테이징",
+    "Eng": "Stage with Git LFS"
+  },
+  {
+    "Id": 3418,
+    "Name": "LargeStageLfsHint",
+    "Kor": "Git LFS로 스테이징하면 LFS 설정을 .gitattributes에 적어 함께 스테이징합니다. GitHub는 LFS를 쓰지 않는 100 MiB 초과 파일을 받지 않습니다.",
+    "Eng": "Staging with Git LFS writes the LFS rules to .gitattributes and stages that file too. GitHub does not accept files over 100 MiB without LFS."
+  },
+  {
+    "Id": 3419,
+    "Name": "RemotePushLargeFilesTitle",
+    "Kor": "GitHub가 받지 않는 큰 파일",
+    "Eng": "Files that GitHub does not accept"
+  },
+  {
+    "Id": 3420,
+    "Name": "RemotePushLargeFilesDescription",
+    "Kor": "보낼 커밋에 100 MiB를 넘는 파일이 {0}개 있어 GitHub가 이 Push를 거부합니다.\n\nGit LFS로 바꾸면 아직 보내지 않은 커밋을 다시 만든 뒤 Push합니다. 커밋 해시가 바뀌고 커밋 서명은 유효하지 않게 됩니다. 이 커밋을 가리키는 로컬 브랜치와 태그도 새 커밋으로 옮깁니다. 이미 보낸 커밋은 바뀌지 않습니다.",
+    "Eng": "The commits to push have {0} files over 100 MiB, so GitHub will reject this push.\n\nMoving them to Git LFS makes the unsent commits again and then pushes them. Their hashes change and their signatures are no longer valid. Local branches and tags on these commits move to the new ones. Commits that were already sent do not change."
+  },
+  {
+    "Id": 3421,
+    "Name": "RemotePushLfsAction",
+    "Kor": "Git LFS로 바꾸고 Push",
+    "Eng": "Move to Git LFS and push"
+  },
+  {
+    "Id": 3422,
+    "Name": "RemotePushLargeFilesStopped",
+    "Kor": "GitHub가 받지 않는 큰 파일이 있어 Push하지 않았습니다: {0}",
+    "Eng": "Nothing was pushed because GitHub does not accept these large files: {0}"
+  },
+  {
+    "Id": 3423,
+    "Name": "RemotePushLfsConverting",
+    "Kor": "큰 파일을 Git LFS로 바꾸는 중입니다. 작업 중단을 누르면 바꾸기가 끝난 뒤 멈춥니다.",
+    "Eng": "Moving large files to Git LFS. If you stop now, the operation stops after this step."
+  },
+  {
+    "Id": 3424,
+    "Name": "RemotePushCompletedWithLfs",
+    "Kor": "{0} · Git LFS로 바꾼 파일: {1}",
+    "Eng": "{0} · Moved to Git LFS: {1}"
+  },
+  {
+    "Id": 3425,
+    "Name": "RemotePushSubmoduleLargeFiles",
+    "Kor": "서브모듈 {0}에 GitHub가 받지 않는 100 MiB 초과 파일이 있어 Push하지 않았습니다: {1}. 서브모듈을 열어 Push하면 Git LFS로 바꿀 수 있습니다. 그 뒤 현재 저장소에서 서브모듈 변경을 커밋하고 다시 Push하세요.",
+    "Eng": "Nothing was pushed because submodule {0} has files over 100 MiB that GitHub does not accept: {1}. Open the submodule and push it to move them to Git LFS. Then commit the submodule change in the current repository and push again."
+  },
+  {
+    "Id": 3426,
+    "Name": "LfsConvertFileInUse",
+    "Kor": "다른 프로그램이 이 파일을 사용 중이라 Git LFS로 바꾸지 않았고 Push도 하지 않았습니다: {0}. 그 프로그램을 닫고 다시 Push하세요.",
+    "Eng": "The files were not moved to Git LFS and nothing was pushed because another program is using this file: {0}. Close that program and push again."
+  },
+  {
+    "Id": 3427,
+    "Name": "LfsRestoreFailed",
+    "Kor": "커밋은 Git LFS로 바꿨지만 작업 폴더에 실제 파일을 되돌리지 못해 Push하지 않았습니다. 명령줄에서 git lfs checkout을 실행한 뒤 다시 Push하세요.",
+    "Eng": "The commits now use Git LFS, but the real files could not be put back into the working folder, so nothing was pushed. Run git lfs checkout on the command line and push again."
   }
 ]
