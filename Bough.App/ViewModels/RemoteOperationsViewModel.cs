@@ -535,19 +535,19 @@ namespace Bough.App.ViewModels
             return _executionPresenter.PullAsync(strategy, remote, branch, includeSubmodules, cancellationToken);
         }
 
-        internal Task<string> GetPushAddressesAsync(GitRepository repository, string remote)
+        internal Task<GitPushTarget> GetPushTargetAsync(GitRepository repository, string remote, string branch, bool includeSubmodules)
         {
-            return _executionPresenter.GetPushAddressesAsync(repository, remote);
+            return _executionPresenter.GetPushTargetAsync(repository, remote, branch, includeSubmodules);
         }
 
-        internal Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository)
+        internal Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository, bool includeSubmodules)
         {
-            return _executionPresenter.GetUpstreamPushTargetAsync(repository);
+            return _executionPresenter.GetUpstreamPushTargetAsync(repository, includeSubmodules);
         }
 
-        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, bool includeSubmodules, string expectedCommitHash = null)
+        public Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null)
         {
-            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedPushAddresses, includeSubmodules, expectedCommitHash);
+            return _executionPresenter.PushAsync(target, targetConfirmed, expectedCommitHash);
         }
 
         public Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)

@@ -7852,5 +7852,11 @@
     "Name": "RemotePushToUpstreamAction",
     "Kor": "{0}에 보내기",
     "Eng": "Push to {0}"
+  },
+  {
+    "Id": 3410,
+    "Name": "RemotePushSubmoduleDestinationChanged",
+    "Kor": "서브모듈을 보낼 곳이 Push를 누른 때와 달라 현재 저장소도 보내지 않았습니다: {0}. 서브모듈의 원격과 브랜치를 확인하고 다시 Push하세요. 계속 멈추면 서브모듈을 열어 먼저 Push하세요.",
+    "Eng": "The submodule would go to another place than when you started the push, so the current repository was not pushed either: {0}. Check the remote and the branch of the submodule and push again. If it stops again, open the submodule and push it first."
   }
 ]

@@ -37,30 +37,9 @@ namespace Bough.Core.Git
         public async Task<string> GetSubmoduleRepositoryPathAsync(GitRepository parentRepository, string submodulePath, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(parentRepository);
-            if (string.IsNullOrWhiteSpace(submodulePath) == true)
-            {
-                throw new GitException("ReferenceSubmoduleConfigInvalid", null, Array.Empty<object>());
-            }
             cancellationToken.ThrowIfCancellationRequested();
             string parentRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parentRepository.RootPath));
-            if (Path.IsPathRooted(submodulePath) == true)
-            {
-                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
-            }
-            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(parentRoot, submodulePath)));
-            string relativePath = Path.GetRelativePath(parentRoot, fullPath);
-            if (relativePath == ".")
-            {
-                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
-            }
-            if (relativePath == "..")
-            {
-                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
-            }
-            if (relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) == true)
-            {
-                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
-            }
+            string fullPath = GetSubmoduleFullPath(parentRoot, submodulePath);
             if (File.Exists(Path.Combine(parentRoot, ".gitmodules")) == false)
             {
                 throw new GitException("SubmoduleOpenNotRegistered", null, submodulePath);
@@ -104,6 +83,45 @@ namespace Bough.Core.Git
             {
                 throw new GitException("SubmoduleOpenNotRegistered", null, submodulePath);
             }
+            return await OpenSubmoduleFolderAsync(parentRoot, submodulePath, cancellationToken);
+        }
+
+        private static string GetSubmoduleFullPath(string parentRoot, string submodulePath)
+        {
+            if (string.IsNullOrWhiteSpace(submodulePath) == true)
+            {
+                throw new GitException("ReferenceSubmoduleConfigInvalid", null, Array.Empty<object>());
+            }
+            if (Path.IsPathRooted(submodulePath) == true)
+            {
+                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
+            }
+            string fullPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(parentRoot, submodulePath)));
+            string relativePath = Path.GetRelativePath(parentRoot, fullPath);
+            if (relativePath == ".")
+            {
+                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
+            }
+            if (relativePath == "..")
+            {
+                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
+            }
+            if (relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) == true)
+            {
+                throw new GitException("ReferenceSubmoduleOutsideRepository", null, submodulePath);
+            }
+            return fullPath;
+        }
+
+        // Does not ask .gitmodules, for callers that read the registration from a commit.
+        internal async Task<string> OpenSubmoduleFolderAsync(string parentRoot, string submodulePath, CancellationToken cancellationToken)
+        {
+            StringComparison comparison = StringComparison.Ordinal;
+            if (OperatingSystem.IsWindows() == true)
+            {
+                comparison = StringComparison.OrdinalIgnoreCase;
+            }
+            string fullPath = GetSubmoduleFullPath(Path.TrimEndingDirectorySeparator(Path.GetFullPath(parentRoot)), submodulePath);
             if (Directory.Exists(fullPath) == false)
             {
                 throw new GitException("SubmoduleOpenDirectoryUnavailable", null, submodulePath);

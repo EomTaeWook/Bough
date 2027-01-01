@@ -384,22 +384,24 @@ namespace Bough.App.Presenters
             }, cancellationToken);
         }
 
-        public Task<string> GetPushAddressesAsync(GitRepository repository, string remote)
+        public Task<GitPushTarget> GetPushTargetAsync(GitRepository repository, string remote, string branch, bool includeSubmodules)
         {
-            return Task.Run(() => _service.GetPushAddressesAsync(repository, remote));
+            return Task.Run(() => _service.GetPushTargetAsync(repository, remote, branch, includeSubmodules));
         }
 
-        public Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository)
+        public Task<GitPushTarget> GetUpstreamPushTargetAsync(GitRepository repository, bool includeSubmodules)
         {
             GitRemoteState shownState = _model.RemoteState;
-            return Task.Run(() => _service.GetUpstreamPushTargetAsync(repository, shownState));
+            return Task.Run(() => _service.GetUpstreamPushTargetAsync(repository, shownState, includeSubmodules));
         }
 
-        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, bool includeSubmodules, string expectedCommitHash = null)
+        public async Task<bool> PushAsync(GitPushTarget target, bool targetConfirmed, string expectedCommitHash = null)
         {
+            string remote = target.RemoteName;
+            string branch = target.BranchName;
             int request = _requestVersion + 1;
             GitSubmodulePush submodulePush = null;
-            if (includeSubmodules == true)
+            if (target.SubmoduleSettings != null)
             {
                 submodulePush = new GitSubmodulePush(_strings.GetString("RemotePushAction"), new Progress<string>(path => ShowSubmodulePush(request, path)));
             }
@@ -408,7 +410,7 @@ namespace Bough.App.Presenters
                 bool pushed;
                 try
                 {
-                    pushed = await Task.Run(() => _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedPushAddresses, submodulePush, expectedCommitHash, token), token);
+                    pushed = await Task.Run(() => _service.PushAsync(repository, state, target, targetConfirmed, submodulePush, expectedCommitHash, token), token);
                 }
                 catch (Exception exception) when (submodulePush?.SentPaths.Count > 0)
                 {

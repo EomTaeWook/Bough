@@ -1819,7 +1819,7 @@ namespace Bough.App.ViewModels
             {
                 return Task.FromResult<GitPushTarget>(null);
             }
-            return RemoteOperations.GetUpstreamPushTargetAsync(repository);
+            return RemoteOperations.GetUpstreamPushTargetAsync(repository, _settingsService.DefaultPushIncludesSubmodules);
         }
 
         private async void OnLocalCommitted(string commitHash, Task<GitPushTarget> pushTargetRead)
