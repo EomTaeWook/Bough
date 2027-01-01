@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.34 정식 릴리스 게시 완료
+
+- 게시일 2027-01-01 (KST)
+- 태그 및 배포 소스 `3bed10dd3635de4a9bf00837d1e8678f93bb0caf`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.34)
+- [Bough-v1.0.34-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-win-x64.exe) · 104598581바이트 · GitHub digest `sha256:c6a1b16a81a08b3db5358833162d1dd2090085224b390f729da718c97e65f179`
+- [Bough-v1.0.34-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-osx-arm64.app.zip) · 44855021바이트 · GitHub digest `sha256:8bc527f6b85afcc6bdd7a329851d447e64877681a5f9a6a1d8d9dc416320f322`
+- [Bough-v1.0.34-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.34/Bough-v1.0.34-osx-x64.app.zip) · 46860556바이트 · GitHub digest `sha256:bca36d02ff3e075e50a1424d87b85b63d84501ad00ac22bb9f4f12425d5982df`
+
+바뀐 파일이 0개인 병합도 로컬 변경의 커밋으로 끝낼 수 있다. 병합 메시지를 지웠으면 Git이 준비한 메시지를 쓴다. 병합이 끝나지 않았다는 안내를 메시지 칸 아래에 표시하고, 병합 중에는 이전 커밋 수정을 끄고 이유를 표시한다. 이전 병합이 끝나지 않았으면 Pull을 멈추고 이유를 알린다. 재배치로 Pull할 때 끝나지 않은 병합을 버리지 않도록 시작 전에 확인해 멈춘다. 커밋을 누른 때와 다른 병합은 끝내지 않는다.
+
+병합을 취소하는 버튼은 없다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.33 정식 릴리스 게시 완료
 
 - 게시일 2026-12-31 (KST)
