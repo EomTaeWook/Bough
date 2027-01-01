@@ -106,6 +106,14 @@ namespace Bough.App
             _viewModel = viewModel;
             DataContext = _viewModel;
             RepositoryPickerPanel.DataContext = _viewModel;
+            RepositoryPickerButton.Flyout.Opened += async delegate
+            {
+                await _viewModel.RepositoryPicker.OpenAsync();
+            };
+            RepositoryPickerButton.Flyout.Closed += delegate
+            {
+                _viewModel.RepositoryPicker.Close();
+            };
             LanguageChangeBinding.Bind(this, () => _stringHelper, RefreshLocalizedLabels);
             RefreshLocalizedLabels();
             RemoteOperationsPanel.StringHelper = stringHelper;
@@ -134,6 +142,7 @@ namespace Bough.App
             Closed += delegate
             {
                 _mainWindowClosed = true;
+                _viewModel.RepositoryPicker.Close();
                 _startupUpdateCheckCancellation?.Cancel();
                 _viewModel.StopTagPushCandidates();
                 RemoteOperationsPanel.TagPushRequestedAsync = null;

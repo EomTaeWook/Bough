@@ -18,6 +18,7 @@ namespace Bough.Core.Git
     public class GitRepositoryService
     {
         private static readonly string[] _repositoryRootArguments = new string[] { "rev-parse", "--show-toplevel" };
+        private static readonly string[] _stagedChangesArguments = ["--no-optional-locks", "-c", "core.fsmonitor=false", "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames", "--ita-invisible-in-index", "--diff-filter=ADMT", "--ignore-submodules=dirty", "--"];
         private static readonly string[] _currentBranchArguments = new string[] { "branch", "--show-current" };
         private static readonly string[] _conflictPathsArguments = new string[] { "diff", "--name-only", "--diff-filter=U", "-z" };
         private static readonly string[] _rebaseMergePathArguments = new string[] { "rev-parse", "--git-path", "rebase-merge" };
@@ -31,6 +32,20 @@ namespace Bough.Core.Git
         {
             _runner = runner;
             _parser = parser;
+        }
+
+        public async Task<bool> HasStagedChangesAsync(string rootPath, CancellationToken cancellationToken)
+        {
+            if (Path.Exists(Path.Combine(rootPath, ".git")) == false)
+            {
+                return false;
+            }
+
+            // Let Git use the empty tree before the first commit. Without rename detection a rename is a delete and an add.
+            // Only staged additions, deletions, modifications and type changes count, never unmerged entries.
+            cancellationToken.ThrowIfCancellationRequested();
+            GitCommandResult result = await _runner.RunWithoutRemoteAccessAsync(rootPath, _stagedChangesArguments, cancellationToken);
+            return result.ExitCode == 1;
         }
 
         public async Task<GitRepository> OpenAsync(string path, CancellationToken cancellationToken = default)

@@ -7792,5 +7792,11 @@
     "Name": "MergeCommitWithoutUnstaged",
     "Kor": "병합이 아직 끝나지 않았습니다. 지금 커밋하면 스테이징하지 않은 변경은 빼고 병합을 끝냅니다.",
     "Eng": "This merge is not finished yet. If you commit now, the merge is finished without the unstaged changes."
+  },
+  {
+    "Id": 3400,
+    "Name": "RepositoryHasStagedChanges",
+    "Kor": "스테이징된 변경이 있습니다.",
+    "Eng": "This repository has staged changes."
   }
 ]

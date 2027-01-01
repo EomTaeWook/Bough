@@ -58,6 +58,18 @@ namespace Bough.App.ViewModels
         public string AddRepositoryTooltipText { get { return _stringHelper.GetString("AddRepositoryTooltip"); } }
         public string RemoveFromListTooltipText { get { return _stringHelper.GetString("RemoveFromListTooltip"); } }
 
+        public override void RefreshLocalization()
+        {
+            base.RefreshLocalization();
+            foreach (RepositoryItem item in RepositoryGroups.SelectMany(group => group.Repositories))
+            {
+                if (item.HasStagedChanges == true)
+                {
+                    item.RefreshLocalization();
+                }
+            }
+        }
+
         public void RememberOpened(string rootPath)
         {
             AddRepository(rootPath);
@@ -134,7 +146,7 @@ namespace Bough.App.ViewModels
                 RepositoryGroups.Insert(groupIndex, group);
             }
 
-            RepositoryItem itemToAdd = new(rootPath);
+            RepositoryItem itemToAdd = new(rootPath, _stringHelper);
             int itemIndex = 0;
             while (itemIndex < group.Repositories.Count &&
                 StringComparer.OrdinalIgnoreCase.Compare(group.Repositories[itemIndex].Name, itemToAdd.Name) < 0)

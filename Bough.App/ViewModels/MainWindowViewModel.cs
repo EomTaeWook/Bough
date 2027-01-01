@@ -102,6 +102,7 @@ namespace Bough.App.ViewModels
             GitSettings = children.GitSettings;
             Conflicts = conflicts;
             RepositoryList = repositoryList;
+            RepositoryPicker = new RepositoryPickerPresenter(repositoryService, repositoryList);
             Conflicts.SetCompletion(this);
             Conflicts.PropertyChanged += OnConflictsPropertyChanged;
             _operationQueue.StateChanged += OnGitOperationQueueStateChanged;
@@ -198,6 +199,7 @@ namespace Bough.App.ViewModels
             base.RefreshLocalization();
         }
         public RepositoryListViewModel RepositoryList { get; }
+        internal RepositoryPickerPresenter RepositoryPicker { get; }
         public HistoryViewModel History { get; }
         public ReferenceExplorerViewModel References { get; }
         public RemoteOperationsViewModel RemoteOperations { get; }
