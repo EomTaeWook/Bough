@@ -545,9 +545,9 @@ namespace Bough.App.ViewModels
             return _executionPresenter.GetUpstreamPushTargetAsync(repository);
         }
 
-        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)
+        public Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, bool includeSubmodules, string expectedCommitHash = null)
         {
-            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedPushAddresses, expectedCommitHash);
+            return _executionPresenter.PushAsync(remote, branch, targetConfirmed, expectedPushAddresses, includeSubmodules, expectedCommitHash);
         }
 
         public Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)

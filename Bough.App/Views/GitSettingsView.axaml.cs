@@ -35,6 +35,8 @@ namespace Bough.App.Views
             (nameof(GitSettingsViewModel.DefaultPullScopeHeading), "DefaultPullScopeHeading"),
             (nameof(GitSettingsViewModel.DefaultPullRepositoryLabel), "RemotePullScopeRepository"),
             (nameof(GitSettingsViewModel.DefaultPullSubmodulesLabel), "RemotePullScopeSubmodules"),
+            (nameof(GitSettingsViewModel.DefaultPushScopeHeading), "DefaultPushScopeHeading"),
+            (nameof(GitSettingsViewModel.DefaultPushScopeDescription), "DefaultPushScopeDescription"),
             (nameof(GitSettingsViewModel.PushAfterCommitHeading), "PushAfterCommitHeading"),
             (nameof(GitSettingsViewModel.PushAfterCommitDescription), "PushAfterCommitDescription"),
             (nameof(GitSettingsViewModel.PushAfterCommitEnabledLabel), "PushAfterCommitEnabledLabel"),
@@ -554,7 +556,7 @@ namespace Bough.App.Views
                     }
                     message = viewModel.Strings.Format(result.Code, viewModel.Strings.GetString(labelCode));
                 }
-                else if (result.Code == "DefaultPullScopeSaved")
+                else if (result.Code is "DefaultPullScopeSaved" or "DefaultPushScopeSaved")
                 {
                     bool includeSubmodules = (bool)result.Arguments[0];
                     string scopeLabel = viewModel.DefaultPullRepositoryLabel;
@@ -683,6 +685,27 @@ namespace Bough.App.Views
             if (viewModel.DefaultPullIncludesSubmodules)
             {
                 savedSelection = DefaultPullSubmodulesRadioButton;
+            }
+            savedSelection.SetCurrentValue(RadioButton.IsCheckedProperty, true);
+        }
+
+        private void DefaultPushScopeClicked(object sender, RoutedEventArgs eventArgs)
+        {
+            if (DataContext is not GitSettingsViewModel viewModel)
+            {
+                return;
+            }
+
+            bool includeSubmodules = ReferenceEquals(sender, DefaultPushSubmodulesRadioButton);
+            if (viewModel.SelectDefaultPushScope(includeSubmodules))
+            {
+                return;
+            }
+
+            RadioButton savedSelection = DefaultPushRepositoryRadioButton;
+            if (viewModel.DefaultPushIncludesSubmodules)
+            {
+                savedSelection = DefaultPushSubmodulesRadioButton;
             }
             savedSelection.SetCurrentValue(RadioButton.IsCheckedProperty, true);
         }

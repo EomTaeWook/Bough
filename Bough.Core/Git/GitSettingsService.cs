@@ -35,6 +35,7 @@ namespace Bough.Core.Git
         public event Action<GitPullStrategy> DefaultPullStrategyChanged;
         public bool DefaultPullIncludesSubmodules { get { return _executableSettings.DefaultPullIncludesSubmodules; } }
         public event Action<bool> DefaultPullIncludesSubmodulesChanged;
+        public bool DefaultPushIncludesSubmodules { get { return _executableSettings.DefaultPushIncludesSubmodules; } }
         public bool PushAfterCommit { get { return _executableSettings.PushAfterCommit; } }
         public bool AutoFetchEnabled
         {
@@ -82,6 +83,11 @@ namespace Bough.Core.Git
             }
 
             DefaultPullIncludesSubmodulesChanged?.Invoke(includeSubmodules);
+        }
+
+        public void SaveDefaultPushIncludesSubmodules(bool includeSubmodules)
+        {
+            _executableSettings.SaveDefaultPushIncludesSubmodules(includeSubmodules);
         }
 
         public void SavePushAfterCommit(bool enabled)

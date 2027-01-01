@@ -160,6 +160,21 @@
           <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,1,0,0" />
 
           <StackPanel Spacing="8">
+            <TextBlock Text="{Binding DefaultPushScopeHeading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource BoughBrushText}" />
+            <TextBlock Text="{Binding DefaultPushScopeDescription}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushTextSubtle}" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+              <RadioButton x:Name="DefaultPushRepositoryRadioButton" Content="{Binding DefaultPullRepositoryLabel}" GroupName="DefaultPushScope"
+                           IsChecked="{Binding IsDefaultPushRepositoryOnly, Mode=OneWay}" Click="DefaultPushScopeClicked"
+                           AutomationProperties.Name="{Binding DefaultPullRepositoryLabel}" />
+              <RadioButton x:Name="DefaultPushSubmodulesRadioButton" Content="{Binding DefaultPullSubmodulesLabel}" GroupName="DefaultPushScope"
+                           IsChecked="{Binding DefaultPushIncludesSubmodules, Mode=OneWay}" Click="DefaultPushScopeClicked"
+                           AutomationProperties.Name="{Binding DefaultPullSubmodulesLabel}" />
+            </WrapPanel>
+          </StackPanel>
+
+          <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,1,0,0" />
+
+          <StackPanel Spacing="8">
             <TextBlock Text="{Binding PushAfterCommitHeading}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource BoughBrushText}" />
             <TextBlock Text="{Binding PushAfterCommitDescription}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushTextSubtle}" />
             <CheckBox MinHeight="32" Content="{Binding PushAfterCommitEnabledLabel}" IsChecked="{Binding PushAfterCommitEnabled, Mode=OneWay}"

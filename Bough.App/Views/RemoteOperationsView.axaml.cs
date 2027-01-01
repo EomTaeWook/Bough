@@ -299,6 +299,11 @@ namespace Bough.App.Views
             return _settingsService?.DefaultPullIncludesSubmodules ?? false;
         }
 
+        private bool GetDefaultPushIncludesSubmodules()
+        {
+            return _settingsService?.DefaultPushIncludesSubmodules ?? false;
+        }
+
         private string GetPullStrategyName(GitPullStrategy strategy)
         {
             if (strategy == GitPullStrategy.Merge)
@@ -707,7 +712,8 @@ namespace Bough.App.Views
                 OperationNotStarted?.Invoke("RemotePushAction");
                 return;
             }
-            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, pushAddresses, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
+            bool includeSubmodules = GetDefaultPushIncludesSubmodules();
+            RemoteOperationsViewModel completedSession = await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}", (session, token) => PrepareAndPushAsync(session, target, confirmed, pushAddresses, includeSubmodules, null, token), false, false, closeOnNoNewCommits: useTagPushWhenNoCommits);
             if (useTagPushWhenNoCommits == false)
             {
                 return;
@@ -751,12 +757,13 @@ namespace Bough.App.Views
             }
 
             RemoteOperationTarget target = new(pushTarget.RemoteName, pushTarget.BranchName);
+            bool includeSubmodules = GetDefaultPushIncludesSubmodules();
             await ShowOperationAsync(viewModel, RemoteOperationKind.Push, false, StringHelper.GetString("RemotePushAction"), $"{viewModel.CurrentBranchText} → {target.Remote}/{target.Branch}",
-                (session, token) => PrepareAndPushAsync(session, target, false, Task.FromResult(pushTarget.PushAddresses), commitHash, token), true, false, closeOnNoNewCommits: true);
+                (session, token) => PrepareAndPushAsync(session, target, false, Task.FromResult(pushTarget.PushAddresses), includeSubmodules, commitHash, token), true, false, closeOnNoNewCommits: true);
             return true;
         }
 
-        private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, Task<string> pushAddresses, string expectedCommitHash, CancellationToken cancellationToken)
+        private static async Task<bool> PrepareAndPushAsync(RemoteOperationsViewModel session, RemoteOperationTarget target, bool confirmed, Task<string> pushAddresses, bool includeSubmodules, string expectedCommitHash, CancellationToken cancellationToken)
         {
             if (await session.PrepareUpstreamPushAsync(target.Remote, target.Branch, expectedCommitHash, cancellationToken) == false)
             {
@@ -764,7 +771,7 @@ namespace Bough.App.Views
             }
             string expectedPushAddresses = await pushAddresses;
             cancellationToken.ThrowIfCancellationRequested();
-            return await session.PushAsync(target.Remote, target.Branch, confirmed, expectedPushAddresses, expectedCommitHash);
+            return await session.PushAsync(target.Remote, target.Branch, confirmed, expectedPushAddresses, includeSubmodules, expectedCommitHash);
         }
 
         private bool IsCurrentOperationRequest(RemoteOperationsViewModel viewModel, GitRepository repository, int repositoryRequestVersion)

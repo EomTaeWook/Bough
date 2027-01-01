@@ -1238,7 +1238,8 @@ namespace Bough.Core.Git
         }
 
         // expectedPushAddresses is what GetPushAddressesAsync returned when the user asked for this push.
-        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, string expectedPushAddresses, string expectedCommitHash = null, CancellationToken cancellationToken = default)
+        // submodulePush is null when only this repository is sent.
+        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, string remoteName, string targetBranch, bool firstPushConfirmed, string expectedPushAddresses, GitSubmodulePush submodulePush = null, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(expectedPushAddresses);
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
@@ -1276,6 +1277,17 @@ namespace Bough.Core.Git
                 throw new GitException("RemotePushTargetConfirmationRequired", null, remote, branch);
             }
 
+            if (submodulePush != null)
+            {
+                await PushSubmodulesAsync(repository, current.HeadHash, string.Empty, submodulePush, cancellationToken);
+                if (submodulePush.SentPaths.Count > 0)
+                {
+                    submodulePush.ReportAllSent();
+                    // Sending can take long. A commit added meanwhile can use submodule commits that were not checked.
+                    await VerifyStateAsync(repository, expected, cancellationToken);
+                }
+            }
+
             string refspec = $"{source}:refs/heads/{branch}";
             // Tags have their own push, so a followTags setting must not add them to this one.
             List<string> arguments = ["push", "--no-follow-tags"];
@@ -1303,6 +1315,108 @@ namespace Bough.Core.Git
                 throw await CreateCommandFailureAsync("RemotePushFailed", repository, remote, branch, result, cancellationToken);
             }
             return true;
+        }
+
+        // Sends the submodule commits that this commit uses and that no remote branch has yet, so that others can open the commit.
+        private async Task PushSubmodulesAsync(GitRepository repository, string commit, string parentPath, GitSubmodulePush submodulePush, CancellationToken cancellationToken)
+        {
+            string modules = await ReadPullSubmoduleCommandAsync(repository.RootPath, ["ls-tree", "-z", commit, "--", ".gitmodules"], cancellationToken);
+            if (modules.Length == 0)
+            {
+                return;
+            }
+
+            Dictionary<string, string> gitlinks = await ReadPullGitlinksAsync(repository.RootPath, commit, cancellationToken);
+            foreach (string path in gitlinks.Keys.Order(StringComparer.Ordinal))
+            {
+                string childRoot;
+                try
+                {
+                    childRoot = await _referenceService.GetSubmoduleRepositoryPathAsync(repository, path, cancellationToken);
+                }
+                catch (GitException exception) when (exception.ErrorCode is "SubmoduleOpenUninitialized" or "SubmoduleOpenDirectoryUnavailable" or "SubmoduleOpenNotRegistered")
+                {
+                    // There is no repository here that could hold an unsent commit.
+                    continue;
+                }
+
+                string target = gitlinks[path];
+                if (await IsSubmoduleCommitUnsentAsync(childRoot, target, cancellationToken) == false)
+                {
+                    continue;
+                }
+
+                string displayPath = parentPath + path;
+                await PushSubmodulesAsync(new GitRepository(childRoot, string.Empty, string.Empty), target, displayPath + "/", submodulePush, cancellationToken);
+                submodulePush.ReportSending(displayPath);
+                await _operationQueue.EnqueueAsync(childRoot, submodulePush.OperationName + " · " + displayPath, token => PushSubmoduleAsync(childRoot, target, displayPath, token), cancellationToken);
+                submodulePush.AddSent(displayPath);
+            }
+        }
+
+        private async Task<bool> IsSubmoduleCommitUnsentAsync(string root, string commit, CancellationToken cancellationToken)
+        {
+            GitCommandResult unsent = await _runner.RunWithoutRemoteAccessAsync(root, ["rev-list", "--max-count=1", commit, "--not", "--remotes"], cancellationToken);
+            if (unsent.ExitCode == 0)
+            {
+                return unsent.Output.Length > 0;
+            }
+
+            GitCommandResult found = await _runner.RunWithoutRemoteAccessAsync(root, ["cat-file", "-e", commit + "^{commit}"], cancellationToken);
+            if (found.ExitCode != 0)
+            {
+                // The commit was never here, so the person who recorded it is the one who can send it.
+                return false;
+            }
+            throw CreatePullSubmoduleCommandError("RemotePullSubmoduleReadFailed", unsent);
+        }
+
+        private async Task PushSubmoduleAsync(string root, string commit, string displayPath, CancellationToken cancellationToken)
+        {
+            string branches = await ReadPullSubmoduleCommandAsync(root, ["for-each-ref", "--contains=" + commit, "--format=%(HEAD)%00%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads"], cancellationToken);
+            string currentTarget = null;
+            HashSet<string> targets = new(StringComparer.Ordinal);
+            foreach (string row in branches.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] fields = row.TrimEnd('\r').Split('\0');
+                if (fields.Length != 3)
+                {
+                    throw new GitException("RemoteStateOutputInvalid", null, Array.Empty<object>());
+                }
+                // A dot means that the branch follows another local branch.
+                if (fields[1] is "" or ".")
+                {
+                    continue;
+                }
+                if (fields[2].Length == 0)
+                {
+                    continue;
+                }
+                string branchTarget = fields[1] + "\0" + fields[2];
+                targets.Add(branchTarget);
+                if (fields[0] == "*")
+                {
+                    currentTarget = branchTarget;
+                }
+            }
+            if (currentTarget == null)
+            {
+                // Do not guess where the commit belongs when no branch or more than one branch could take it.
+                if (targets.Count != 1)
+                {
+                    throw new GitException("RemotePushSubmoduleBranchUnknown", null, displayPath);
+                }
+                currentTarget = targets.Single();
+            }
+
+            string[] destination = currentTarget.Split('\0');
+            // Send only the recorded commit. Newer commits of that branch are not part of this push.
+            GitCommandResult result = await _runner.RunAsync(root, ["push", "--no-follow-tags", "--recurse-submodules=no", "--", destination[0], commit + ":" + destination[1]], true, cancellationToken);
+            if (result.ExitCode != 0)
+            {
+                string details = await SanitizeErrorAsync(new GitRepository(root, string.Empty, string.Empty), destination[0], result, cancellationToken);
+                throw new GitRemoteOperationException("RemotePushSubmoduleFailed", details, displayPath, result.ExitCode);
+            }
         }
 
         private async Task<GitRemoteState> VerifyStateAsync(GitRepository repository, GitRemoteState expected, CancellationToken cancellationToken)

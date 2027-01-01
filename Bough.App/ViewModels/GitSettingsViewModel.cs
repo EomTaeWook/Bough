@@ -124,6 +124,8 @@ namespace Bough.App.ViewModels
         public string DefaultPullScopeHeading { get { return GetDisplayLabel(nameof(DefaultPullScopeHeading)); } }
         public string DefaultPullRepositoryLabel { get { return GetDisplayLabel(nameof(DefaultPullRepositoryLabel)); } }
         public string DefaultPullSubmodulesLabel { get { return GetDisplayLabel(nameof(DefaultPullSubmodulesLabel)); } }
+        public string DefaultPushScopeHeading { get { return GetDisplayLabel(nameof(DefaultPushScopeHeading)); } }
+        public string DefaultPushScopeDescription { get { return GetDisplayLabel(nameof(DefaultPushScopeDescription)); } }
         public string PushAfterCommitHeading { get { return GetDisplayLabel(nameof(PushAfterCommitHeading)); } }
         public string PushAfterCommitDescription { get { return GetDisplayLabel(nameof(PushAfterCommitDescription)); } }
         public string PushAfterCommitEnabledLabel { get { return GetDisplayLabel(nameof(PushAfterCommitEnabledLabel)); } }
@@ -191,6 +193,8 @@ namespace Bough.App.ViewModels
         public bool IsRebasePull { get { return _settingsService.DefaultPullStrategy == GitPullStrategy.Rebase; } }
         public bool IsDefaultPullRepositoryOnly { get { return DefaultPullIncludesSubmodules == false; } }
         public bool DefaultPullIncludesSubmodules { get { return _settingsService.DefaultPullIncludesSubmodules; } }
+        public bool IsDefaultPushRepositoryOnly { get { return DefaultPushIncludesSubmodules == false; } }
+        public bool DefaultPushIncludesSubmodules { get { return _settingsService.DefaultPushIncludesSubmodules; } }
         public bool PushAfterCommitEnabled { get { return _settingsService.PushAfterCommit; } }
         public bool AutoFetchEnabled
         {
@@ -320,6 +324,29 @@ namespace Bough.App.ViewModels
             OnPropertyChanged(nameof(IsDefaultPullRepositoryOnly));
             OnPropertyChanged(nameof(DefaultPullIncludesSubmodules));
             ShowDisplayResult(GitSettingsDisplayTarget.Status, "DefaultPullScopeSaved", includeSubmodules);
+            return true;
+        }
+
+        public bool SelectDefaultPushScope(bool includeSubmodules)
+        {
+            if (DefaultPushIncludesSubmodules == includeSubmodules)
+            {
+                return true;
+            }
+
+            try
+            {
+                _settingsService.SaveDefaultPushIncludesSubmodules(includeSubmodules);
+            }
+            catch (Exception exception)
+            {
+                ShowDisplayError(GitSettingsDisplayTarget.Status, exception);
+                return false;
+            }
+
+            OnPropertyChanged(nameof(IsDefaultPushRepositoryOnly));
+            OnPropertyChanged(nameof(DefaultPushIncludesSubmodules));
+            ShowDisplayResult(GitSettingsDisplayTarget.Status, "DefaultPushScopeSaved", includeSubmodules);
             return true;
         }
 

@@ -7798,5 +7798,53 @@
     "Name": "RepositoryHasStagedChanges",
     "Kor": "스테이징된 변경이 있습니다.",
     "Eng": "This repository has staged changes."
+  },
+  {
+    "Id": 3401,
+    "Name": "DefaultPushScopeHeading",
+    "Kor": "기본 Push 범위",
+    "Eng": "Default Push scope"
+  },
+  {
+    "Id": 3402,
+    "Name": "DefaultPushScopeDescription",
+    "Kor": "서브모듈까지를 고르면 보낼 커밋이 쓰는 서브모듈 커밋 중 원격에 없는 것을 먼저 보냅니다. 서브모듈을 보내지 못하면 현재 저장소도 보내지 않습니다.",
+    "Eng": "With submodules included, Bough first sends the submodule commits that your commit uses and that are not on their remotes yet. If a submodule cannot be sent, the current repository is not sent either."
+  },
+  {
+    "Id": 3403,
+    "Name": "DefaultPushScopeSaved",
+    "Kor": "기본 Push 범위 저장: {0}",
+    "Eng": "Default Push scope saved: {0}"
+  },
+  {
+    "Id": 3404,
+    "Name": "RemotePushSubmoduleSending",
+    "Kor": "서브모듈 보내는 중: {0}",
+    "Eng": "Pushing submodule: {0}"
+  },
+  {
+    "Id": 3405,
+    "Name": "RemotePushCompletedWithSubmodules",
+    "Kor": "{0}/{1}에 보냈습니다. 함께 보낸 서브모듈: {2}",
+    "Eng": "Pushed to {0}/{1}. Submodules also pushed: {2}"
+  },
+  {
+    "Id": 3406,
+    "Name": "RemotePushStoppedAfterSubmodules",
+    "Kor": "{0} 이미 보낸 서브모듈: {1}",
+    "Eng": "{0} Submodules already pushed: {1}"
+  },
+  {
+    "Id": 3407,
+    "Name": "RemotePushSubmoduleFailed",
+    "Kor": "서브모듈을 보내지 못해 현재 저장소도 보내지 않았습니다: {0} (Git 종료 코드 {1}). 자세한 내용을 확인하세요. 서브모듈 없이 보내려면 설정에서 기본 Push 범위를 바꾸세요.",
+    "Eng": "A submodule could not be pushed, so the current repository was not pushed either: {0} (Git exit code {1}). See details. To push without submodules, change the default Push scope in Settings."
+  },
+  {
+    "Id": 3408,
+    "Name": "RemotePushSubmoduleBranchUnknown",
+    "Kor": "서브모듈 커밋을 보낼 브랜치를 정할 수 없어 현재 저장소도 보내지 않았습니다: {0}. 서브모듈을 열어 그 커밋이 있는 브랜치를 먼저 Push하세요. 브랜치가 없으면 만드세요. 서브모듈 없이 보내려면 설정에서 기본 Push 범위를 바꾸세요.",
+    "Eng": "Bough could not tell which branch to push the submodule commit to, so the current repository was not pushed either: {0}. Open the submodule and push the branch that has the commit first. Create a branch if there is none. To push without submodules, change the default Push scope in Settings."
   }
 ]

@@ -395,17 +395,74 @@ namespace Bough.App.Presenters
             return Task.Run(() => _service.GetUpstreamPushTargetAsync(repository, shownState));
         }
 
-        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, string expectedCommitHash = null)
+        public async Task<bool> PushAsync(string remote, string branch, bool targetConfirmed, string expectedPushAddresses, bool includeSubmodules, string expectedCommitHash = null)
         {
+            int request = _requestVersion + 1;
+            GitSubmodulePush submodulePush = null;
+            if (includeSubmodules == true)
+            {
+                submodulePush = new GitSubmodulePush(_strings.GetString("RemotePushAction"), new Progress<string>(path => ShowSubmodulePush(request, path)));
+            }
             return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
-                bool pushed = await _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedPushAddresses, expectedCommitHash, token);
+                bool pushed;
+                try
+                {
+                    pushed = await Task.Run(() => _service.PushAsync(repository, state, remote, branch, targetConfirmed, expectedPushAddresses, submodulePush, expectedCommitHash, token), token);
+                }
+                catch (Exception exception) when (submodulePush?.SentPaths.Count > 0)
+                {
+                    return CreateStoppedPushResult(exception, submodulePush.SentPaths);
+                }
+                finally
+                {
+                    ShowSubmodulePush(request, string.Empty);
+                }
                 if (pushed == false)
                 {
                     return new OperationExecutionResult(new LocalizedText("RemotePushNoNewCommits"), RemoteOperationOutcome.NoNewCommits);
                 }
+                if (submodulePush?.SentPaths.Count > 0)
+                {
+                    return new OperationExecutionResult(new LocalizedText("RemotePushCompletedWithSubmodules", remote, branch, string.Join(", ", submodulePush.SentPaths)), RemoteOperationOutcome.Succeeded);
+                }
                 return new OperationExecutionResult(new LocalizedText("RemotePushCompleted", remote, branch), RemoteOperationOutcome.Succeeded);
             });
+        }
+
+        // The submodules that were sent stay on their remotes, so the message has to name them.
+        private static OperationExecutionResult CreateStoppedPushResult(Exception exception, IReadOnlyList<string> sentPaths)
+        {
+            LocalizedText reason = new(exception);
+            bool canceled = exception is OperationCanceledException;
+            if (canceled == true)
+            {
+                reason = new LocalizedText("RemoteOperationCanceled");
+            }
+            string details = string.Empty;
+            if (exception is GitRemoteOperationException remoteException)
+            {
+                details = remoteException.Details;
+            }
+            return new OperationExecutionResult(new LocalizedText("RemotePushStoppedAfterSubmodules", reason, string.Join(", ", sentPaths)), RemoteOperationOutcome.PartiallySucceeded, details, submoduleWorkCanceled: canceled);
+        }
+
+        private void ShowSubmodulePush(int request, string path)
+        {
+            if (request != _requestVersion)
+            {
+                return;
+            }
+            if (_model.IsBusy == false)
+            {
+                return;
+            }
+            if (path.Length == 0)
+            {
+                _model.OperationStageText = string.Empty;
+                return;
+            }
+            _model.SetLocalizedOperationStageText(new LocalizedText("RemotePushSubmoduleSending", path));
         }
 
         public async Task<bool> PrepareUpstreamPushAsync(string remote, string branch, string expectedCommitHash = null, CancellationToken cancellationToken = default)
