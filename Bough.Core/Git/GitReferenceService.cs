@@ -144,7 +144,11 @@ namespace Bough.Core.Git
             string currentBranch = "Detached HEAD";
             string headCommitHash = string.Empty;
             ArrayQueue<GitLocalBranch> branches = [];
-            GitCommandResult remoteResult = await _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
+            Task<GitCommandResult> remoteRead = _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
+            Task<GitCommandResult> referenceRead = _runner.RunAsync(repository.RootPath, _allReferencesArguments, false, cancellationToken);
+            await Task.WhenAll(remoteRead, referenceRead);
+            GitCommandResult remoteResult = await remoteRead;
+            GitCommandResult referenceResult = await referenceRead;
             string[] remoteNames = SplitLines(remoteResult.Output);
             Dictionary<string, ArrayQueue<GitRemoteBranch>> remoteBranches = new(StringComparer.Ordinal);
             Dictionary<string, string> remoteDefaultBranches = new(StringComparer.Ordinal);
@@ -154,8 +158,6 @@ namespace Bough.Core.Git
             }
 
             ArrayQueue<GitTag> tags = [];
-            GitCommandResult referenceResult = await _runner.RunAsync(repository.RootPath,
-                _allReferencesArguments, false, cancellationToken);
             bool foundCurrentBranch = false;
             foreach (string[] fields in ParseRows(referenceResult.Output, 10))
             {

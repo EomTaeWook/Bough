@@ -30,7 +30,8 @@ namespace Bough.Core.Git
         private static readonly string[] _userEmailArguments = new string[] { "config", "--get", "user.email" };
         private static readonly string[] _headArguments = new string[] { "rev-parse", "HEAD" };
         private static readonly string[] _verifyHeadArguments = new string[] { "rev-parse", "--verify", "--quiet", "HEAD" };
-        private static readonly string[] _mergeMessagePathArguments = new string[] { "rev-parse", "--git-path", "MERGE_MSG" };
+        // Writes the path first, and then the commit of HEAD when there is one.
+        private static readonly string[] _mergeMessagePathAndHeadArguments = new string[] { "rev-parse", "--git-path", "MERGE_MSG", "--verify", "--quiet", "HEAD^{commit}" };
         private static readonly string[] _hunkDiffOptions = new string[] { "--patch", "--no-textconv", "--full-index", "--unified=3", "--inter-hunk-context=0", "--diff-algorithm=myers", "--no-indent-heuristic", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "--no-relative", "--submodule=short" };
         private static readonly string[] _stageHunkArguments = new string[] { "-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--whitespace=nowarn", "-p1", "-" };
         private static readonly string[] _unstageHunkArguments = new string[] { "-c", "apply.ignoreWhitespace=no", "apply", "--cached", "--reverse", "--whitespace=nowarn", "-p1", "-" };
@@ -93,7 +94,17 @@ namespace Bough.Core.Git
 
         private async Task<GitWorktreeStatus> ReadStatusAsync(GitRepository repository, CancellationToken cancellationToken)
         {
-            string headCommitHash = await ReadCommitHeadAsync(repository, cancellationToken);
+            GitCommandResult headResult = await _runner.RunAsync(repository.RootPath, _mergeMessagePathAndHeadArguments, true, cancellationToken);
+            RequireCommitHeadResult(headResult);
+            string mergeMessagePath = headResult.Output.TrimEnd('\r', '\n');
+            string headCommitHash = string.Empty;
+            if (headResult.ExitCode == 0)
+            {
+                int headStart = mergeMessagePath.LastIndexOf('\n') + 1;
+                headCommitHash = mergeMessagePath.Substring(headStart);
+                mergeMessagePath = mergeMessagePath.Substring(0, headStart).TrimEnd('\r', '\n');
+            }
+
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, _statusArguments, false, cancellationToken);
             ArrayQueue<GitWorktreeFile> files = [];
             string[] entries = result.Output.Split('\0');
@@ -129,8 +140,7 @@ namespace Bough.Core.Git
                 files.Add(new GitWorktreeFile(path, originalPath, indexStatus, worktreeStatus, isSubmodule));
             }
 
-            GitCommandResult messagePathResult = await _runner.RunAsync(repository.RootPath, _mergeMessagePathArguments, false, cancellationToken);
-            string mergeMessagePath = Path.GetFullPath(messagePathResult.Output.TrimEnd('\r', '\n'), repository.RootPath);
+            mergeMessagePath = Path.GetFullPath(mergeMessagePath, repository.RootPath);
             string mergeHeadPath = Path.Combine(Path.GetDirectoryName(mergeMessagePath), "MERGE_HEAD");
             // The head comes first, so a merge that is replaced while its message is read does not match at the commit.
             string mergeHead = (await ReadMergeFileAsync(mergeHeadPath, cancellationToken)).Trim();
@@ -171,20 +181,26 @@ namespace Bough.Core.Git
         private async Task<string> ReadCommitHeadAsync(GitRepository repository, CancellationToken cancellationToken)
         {
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, _commitHeadArguments, true, cancellationToken);
+            RequireCommitHeadResult(result);
+            return result.Output.Trim();
+        }
+
+        // Git ends with 1 and no message when there is no commit yet.
+        private static void RequireCommitHeadResult(GitCommandResult result)
+        {
             if (result.ExitCode == 0)
             {
-                return result.Output.Trim();
+                return;
             }
             string error = result.Error.Trim();
             if (error.Length > 0)
             {
                 throw new GitException(error);
             }
-            if (result.ExitCode == 1)
+            if (result.ExitCode != 1)
             {
-                return string.Empty;
+                throw new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
             }
-            throw new GitException(GitException.ExitWithoutErrorMessageCode, null, result.ExitCode);
         }
 
         private static async Task<string> ReadMergeFileAsync(string path, CancellationToken cancellationToken)
@@ -267,8 +283,11 @@ namespace Bough.Core.Git
             long size = GetWorkingFileSize(repository, file.Path);
             if (hunkCandidate == true)
             {
-                headCommitHash = await ReadCommitHeadAsync(repository, cancellationToken);
-                indexEntry = await ReadHunkIndexEntryAsync(repository, file, cancellationToken);
+                Task<string> headRead = ReadCommitHeadAsync(repository, cancellationToken);
+                Task<string> indexRead = ReadHunkIndexEntryAsync(repository, file, cancellationToken);
+                await Task.WhenAll(headRead, indexRead);
+                headCommitHash = await headRead;
+                indexEntry = await indexRead;
             }
 
             byte[] patchBytes;
@@ -344,16 +363,20 @@ namespace Bough.Core.Git
                 return preview;
             }
             List<string> summaryArguments = ["diff", "--summary", "--no-ext-diff", "--no-textconv", "--no-renames", headCommitHash, "--", LiteralPath(file.Path)];
-            GitCommandResult summary = await _runner.RunAsync(repository.RootPath, summaryArguments, false, cancellationToken);
+            Task<GitCommandResult> summaryRead = _runner.RunAsync(repository.RootPath, summaryArguments, false, cancellationToken);
+            Task<string> currentHeadRead = ReadCommitHeadAsync(repository, cancellationToken);
+            Task<string> currentIndexRead = ReadHunkIndexEntryAsync(repository, file, cancellationToken);
+            await Task.WhenAll(summaryRead, currentHeadRead, currentIndexRead);
+            GitCommandResult summary = await summaryRead;
             if (summary.Output.Length != 0)
             {
                 return preview;
             }
-            if (headCommitHash != await ReadCommitHeadAsync(repository, cancellationToken))
+            if (headCommitHash != await currentHeadRead)
             {
                 throw new GitException("LocalSelectedFileChanged", null, file.Path);
             }
-            if (indexEntry != await ReadHunkIndexEntryAsync(repository, file, cancellationToken))
+            if (indexEntry != await currentIndexRead)
             {
                 throw new GitException("LocalSelectedFileChanged", null, file.Path);
             }
@@ -1353,10 +1376,15 @@ namespace Bough.Core.Git
                 throw new ArgumentNullException(nameof(plan));
             }
 
-            GitStagePlan current = await PrepareStagePlanAsync(repository, plan.SelectedPaths, cancellationToken);
-            if (StagePlansMatch(plan, current) == false)
+            GitStagePlan current = plan;
+            if (plan.LargeFiles.Count > 0)
             {
-                throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
+                // The question about large files can stay open for a long time. Without it the plan was read just now.
+                current = await PrepareStagePlanAsync(repository, plan.SelectedPaths, cancellationToken);
+                if (StagePlansMatch(plan, current) == false)
+                {
+                    throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
+                }
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -1621,9 +1649,13 @@ namespace Bough.Core.Git
                 throw new GitException("WorkingCommitSummaryRequired", null, Array.Empty<object>());
             }
 
-            GitCommandResult name = await _runner.RunAsync(repository.RootPath, _userNameArguments, true, cancellationToken);
-            GitCommandResult email = await _runner.RunAsync(repository.RootPath, _userEmailArguments, true, cancellationToken);
-            GitWorktreeStatus status = await GetStatusAsync(repository, cancellationToken);
+            Task<GitCommandResult> nameRead = _runner.RunAsync(repository.RootPath, _userNameArguments, true, cancellationToken);
+            Task<GitCommandResult> emailRead = _runner.RunAsync(repository.RootPath, _userEmailArguments, true, cancellationToken);
+            Task<GitWorktreeStatus> statusRead = GetStatusAsync(repository, cancellationToken);
+            await Task.WhenAll(nameRead, emailRead, statusRead);
+            GitCommandResult name = await nameRead;
+            GitCommandResult email = await emailRead;
+            GitWorktreeStatus status = await statusRead;
             if (status.Files.Any(file => file.IsStaged) == false)
             {
                 // A merge whose result is the same as HEAD has no changed file, and only a commit finishes it.

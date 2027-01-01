@@ -38,9 +38,12 @@ namespace Bough.Core.Git
         public async Task<GitRemoteState> GetStateAsync(GitRepository repository, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
-            GitCommandResult remoteResult = await _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
+            Task<GitCommandResult> remoteRead = _runner.RunAsync(repository.RootPath, _remoteArguments, false, cancellationToken);
+            Task<GitCommandResult> branchRead = _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
+            await Task.WhenAll(remoteRead, branchRead);
+            GitCommandResult remoteResult = await remoteRead;
+            GitCommandResult branchResult = await branchRead;
             string[] remotes = remoteResult.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            GitCommandResult branchResult = await _runner.RunQueryAsync(repository.RootPath, _currentBranchArguments, cancellationToken);
             string branch = string.Empty;
             if (branchResult.ExitCode == 0)
             {

@@ -32,7 +32,7 @@ namespace Bough.App.Presenters
             return requestVersion == _requestVersion;
         }
 
-        // A newer selection cancels the running read and starts after it has ended, so one Git read runs at a time.
+        // A newer selection cancels the running read and starts after it has ended, so the reads of one commit run at a time.
         public Task<HistoryCommitResult> LoadAsync(GitRepository repository, string commitHash)
         {
             int requestVersion = ++_requestVersion;
@@ -60,9 +60,10 @@ namespace Bough.App.Presenters
             try
             {
                 await previous.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
-                GitCommitInspection inspection = await Task.Run(() => _inspectionService.GetCommitAsync(repository, commitHash, token), token);
-                string message = await Task.Run(() => _messageService.GetMessageAsync(repository, commitHash, token), token);
-                return new HistoryCommitResult(requestVersion, IsCurrent(requestVersion), inspection, message, null);
+                Task<GitCommitInspection> inspectionRead = Task.Run(() => _inspectionService.GetCommitAsync(repository, commitHash, token), token);
+                Task<string> messageRead = Task.Run(() => _messageService.GetMessageAsync(repository, commitHash, token), token);
+                await Task.WhenAll(inspectionRead, messageRead);
+                return new HistoryCommitResult(requestVersion, IsCurrent(requestVersion), await inspectionRead, await messageRead, null);
             }
             catch (Exception exception)
             {

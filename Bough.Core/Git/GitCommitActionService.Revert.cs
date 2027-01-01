@@ -52,8 +52,11 @@ namespace Bough.Core.Git
         public async Task<GitRevertState> GetRevertStateAsync(GitRepository repository, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(repository);
-            string markerPath = await ReadRevertMetadataPathAsync(repository, _revertHeadPathArguments, cancellationToken);
-            string sequencerPath = await ReadRevertMetadataPathAsync(repository, _revertSequencerPathArguments, cancellationToken);
+            Task<string> markerPathRead = ReadRevertMetadataPathAsync(repository, _revertHeadPathArguments, cancellationToken);
+            Task<string> sequencerPathRead = ReadRevertMetadataPathAsync(repository, _revertSequencerPathArguments, cancellationToken);
+            await Task.WhenAll(markerPathRead, sequencerPathRead);
+            string markerPath = await markerPathRead;
+            string sequencerPath = await sequencerPathRead;
             string marker = await ReadRevertMetadataAsync(markerPath, cancellationToken);
             string todo = await ReadRevertMetadataAsync(Path.Combine(sequencerPath, "todo"), cancellationToken);
             string target = marker.Trim();

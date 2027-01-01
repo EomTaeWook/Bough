@@ -17,6 +17,8 @@ namespace Bough.Core.Git
         private const int _maximumDiffBytes = 2 * 1024 * 1024;
         private readonly GitCommandRunner _runner;
         private readonly UTF8Encoding _strictUtf8;
+        // The files and diffs of a commit are read right after the commit, and its parents do not change.
+        private GitCommitInspection _lastCommit;
 
         public GitCommitInspectionService(GitCommandRunner runner)
         {
@@ -28,7 +30,11 @@ namespace Bough.Core.Git
         {
             ValidateHash(commitHash);
             string format = "--format=format:%H%x00%P%x00%an%x00%ae%x00%aI%x00%s%x00%b%x00";
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "show", "-s", format, commitHash }, false, cancellationToken);
+            Task<GitCommandResult> commitRead = _runner.RunAsync(repository.RootPath, new string[] { "show", "-s", format, commitHash }, false, cancellationToken);
+            Task<GitCommandResult> referencesRead = _runner.RunAsync(repository.RootPath, new string[] { "for-each-ref", "--points-at", commitHash, "--format=%(refname)" }, false, cancellationToken);
+            await Task.WhenAll(commitRead, referencesRead);
+            GitCommandResult result = await commitRead;
+            GitCommandResult referencesResult = await referencesRead;
             string[] fields = result.Output.Split('\0');
             if (fields.Length != 8 || fields[7].Length != 0)
             {
@@ -40,10 +46,11 @@ namespace Bough.Core.Git
                 throw new GitException("InspectionCommitAuthorDateInvalid", null, commitHash);
             }
 
-            GitCommandResult referencesResult = await _runner.RunAsync(repository.RootPath, new string[] { "for-each-ref", "--points-at", commitHash, "--format=%(refname)" }, false, cancellationToken);
             string[] references = referencesResult.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             string[] parents = fields[1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return new GitCommitInspection(repository.RootPath, fields[0], parents, references, fields[2], fields[3], authoredAt, fields[5], fields[6]);
+            GitCommitInspection commit = new(repository.RootPath, fields[0], parents, references, fields[2], fields[3], authoredAt, fields[5], fields[6]);
+            _lastCommit = commit;
+            return commit;
         }
 
         public async Task<GitCommitFileChanges> GetChangedFilesAsync(GitRepository repository, string commitHash, string parentHash = null, CancellationToken cancellationToken = default)
@@ -101,12 +108,16 @@ namespace Bough.Core.Git
             }
 
             ValidatePath(previousPath);
-            GitCommitFileContent after = await GetFileContentAsync(repository, commitHash, file.Path, cancellationToken);
-            GitCommitFileContent before = null;
+            Task<GitCommitFileContent> afterRead = GetFileContentAsync(repository, commitHash, file.Path, cancellationToken);
+            Task<GitCommitFileContent> beforeRead = Task.FromResult<GitCommitFileContent>(null);
             if (comparisonParent.Length > 0)
             {
-                before = await GetFileContentAsync(repository, comparisonParent, previousPath, cancellationToken);
+                beforeRead = GetFileContentAsync(repository, comparisonParent, previousPath, cancellationToken);
             }
+
+            await Task.WhenAll(afterRead, beforeRead);
+            GitCommitFileContent after = await afterRead;
+            GitCommitFileContent before = await beforeRead;
 
             GitCommitFileContent reasonContent = GetDiffReason(after, before);
             if (reasonContent != null)
@@ -192,8 +203,7 @@ namespace Bough.Core.Git
                 return new GitCommitFileContent(repository.RootPath, commitHash, path, string.Empty, "HistoryPathIsDirectory", 0, entry.ObjectHash);
             }
 
-            GitCommandResult sizeResult = await _runner.RunAsync(repository.RootPath, new string[] { "cat-file", "-s", entry.ObjectHash }, false, cancellationToken);
-            if (long.TryParse(sizeResult.Output.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long size) == false)
+            if (long.TryParse(entry.Size, NumberStyles.None, CultureInfo.InvariantCulture, out long size) == false)
             {
                 throw new GitException("InspectionBlobSizeInvalid", null, path, commitHash);
             }
@@ -464,7 +474,13 @@ namespace Bough.Core.Git
 
         private async Task<string> ResolveParentAsync(GitRepository repository, string commitHash, string parentHash, CancellationToken cancellationToken)
         {
-            GitCommitInspection commit = await GetCommitAsync(repository, commitHash, cancellationToken);
+            ValidateHash(commitHash);
+            GitCommitInspection commit = _lastCommit;
+            if (IsCommit(commit, repository, commitHash) == false)
+            {
+                commit = await GetCommitAsync(repository, commitHash, cancellationToken);
+            }
+
             if (parentHash == null)
             {
                 return commit.DefaultParent;
@@ -483,9 +499,22 @@ namespace Bough.Core.Git
             return parentHash;
         }
 
+        private static bool IsCommit(GitCommitInspection commit, GitRepository repository, string commitHash)
+        {
+            if (commit == null)
+            {
+                return false;
+            }
+            if (commit.RepositoryRoot != repository.RootPath)
+            {
+                return false;
+            }
+            return string.Equals(commit.Hash, commitHash, StringComparison.OrdinalIgnoreCase);
+        }
+
         private async Task<GitCommitTreeEntry> FindTreeEntryAsync(GitRepository repository, string commitHash, string path, CancellationToken cancellationToken)
         {
-            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "ls-tree", "--full-tree", "-z", commitHash, "--", LiteralPath(path) }, false, cancellationToken);
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, new string[] { "ls-tree", "--full-tree", "--long", "-z", commitHash, "--", LiteralPath(path) }, false, cancellationToken);
             foreach (string record in SplitNul(result.Output, "InspectionTreePathUnterminatedRecord", path))
             {
                 GitCommitTreeEntry entry = ParseTreeEntry(record, string.Empty);
@@ -507,7 +536,12 @@ namespace Bough.Core.Git
             }
 
             string[] fields = record.Substring(0, tab).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length != 3)
+            string size = string.Empty;
+            if (fields.Length == 4)
+            {
+                size = fields[3];
+            }
+            else if (fields.Length != 3)
             {
                 throw new GitException("InspectionTreeEntryHeaderInvalid", null, Array.Empty<object>());
             }
@@ -518,7 +552,7 @@ namespace Bough.Core.Git
                 path = directoryPath + "/" + path;
             }
 
-            return new GitCommitTreeEntry(path, fields[0], fields[1], fields[2]);
+            return new GitCommitTreeEntry(path, fields[0], fields[1], fields[2], size);
         }
 
         private static List<string> CreateDiffArguments(string parentHash, string commitHash, string format)

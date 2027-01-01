@@ -2,12 +2,13 @@ namespace Bough.Core.Git.Models
 {
     public class GitCommitTreeEntry
     {
-        public GitCommitTreeEntry(string path, string mode, string objectType, string objectHash)
+        public GitCommitTreeEntry(string path, string mode, string objectType, string objectHash, string size)
         {
             Path = path;
             Mode = mode;
             ObjectType = objectType;
             ObjectHash = objectHash;
+            Size = size;
         }
 
         public string Path { get; }
@@ -17,6 +18,9 @@ namespace Bough.Core.Git.Models
         public string ObjectType { get; }
 
         public string ObjectHash { get; }
+
+        // The size in bytes as Git wrote it, or an empty string when it was not asked for.
+        public string Size { get; }
 
         public bool IsDirectory { get { return ObjectType == "tree"; } }
 

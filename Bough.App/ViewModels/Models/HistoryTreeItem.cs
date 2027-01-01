@@ -19,7 +19,7 @@ namespace Bough.App.ViewModels.Models
             Children = [];
             if (entry.IsDirectory == true)
             {
-                Children.Add(new HistoryTreeItem(new GitCommitTreeEntry($"{entry.Path}/[loading]", "100644", "placeholder", string.Empty), stringHelper));
+                Children.Add(new HistoryTreeItem(new GitCommitTreeEntry($"{entry.Path}/[loading]", "100644", "placeholder", string.Empty, string.Empty), stringHelper));
             }
         }
 

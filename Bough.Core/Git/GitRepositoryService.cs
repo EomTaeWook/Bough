@@ -21,8 +21,7 @@ namespace Bough.Core.Git
         private static readonly string[] _stagedChangesArguments = ["--no-optional-locks", "-c", "core.fsmonitor=false", "diff", "--cached", "--quiet", "--no-ext-diff", "--no-textconv", "--no-renames", "--ita-invisible-in-index", "--diff-filter=ADMT", "--ignore-submodules=dirty", "--"];
         private static readonly string[] _currentBranchArguments = new string[] { "branch", "--show-current" };
         private static readonly string[] _conflictPathsArguments = new string[] { "diff", "--name-only", "--diff-filter=U", "-z" };
-        private static readonly string[] _rebaseMergePathArguments = new string[] { "rev-parse", "--git-path", "rebase-merge" };
-        private static readonly string[] _rebaseApplyPathArguments = new string[] { "rev-parse", "--git-path", "rebase-apply" };
+        private static readonly string[] _rebasePathArguments = new string[] { "rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply" };
         private static readonly string[] _continueRebaseArguments = new string[] { "-c", "core.editor=true", "rebase", "--continue" };
         private static readonly string[] _incomingRevisions = new string[] { "MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD" };
         private readonly GitCommandRunner _runner;
@@ -75,9 +74,12 @@ namespace Bough.Core.Git
                 candidate = Path.GetFullPath(path);
             }
 
-            GitCommandResult rootResult = await _runner.RunAsync(candidate, _repositoryRootArguments, false, cancellationToken);
+            Task<GitCommandResult> rootRead = _runner.RunAsync(candidate, _repositoryRootArguments, false, cancellationToken);
+            Task<GitCommandResult> branchRead = _runner.RunAsync(candidate, _currentBranchArguments, false, cancellationToken);
+            await Task.WhenAll(rootRead, branchRead);
+            GitCommandResult rootResult = await rootRead;
+            GitCommandResult branchResult = await branchRead;
             string root = Path.GetFullPath(rootResult.Output.Trim());
-            GitCommandResult branchResult = await _runner.RunAsync(root, _currentBranchArguments, false, cancellationToken);
             string branch = branchResult.Output.Trim();
 
             if (branch.Length == 0)
@@ -145,16 +147,16 @@ namespace Bough.Core.Git
 
         public async Task<bool> IsRebaseInProgressAsync(GitRepository repository, CancellationToken cancellationToken = default)
         {
-            GitCommandResult mergePathResult = await _runner.RunAsync(repository.RootPath, _rebaseMergePathArguments, false, cancellationToken);
-            string mergePath = Path.GetFullPath(Path.Combine(repository.RootPath, mergePathResult.Output.Trim()));
-            if (Directory.Exists(mergePath))
+            GitCommandResult result = await _runner.RunAsync(repository.RootPath, _rebasePathArguments, false, cancellationToken);
+            foreach (string path in result.Output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {
-                return true;
+                if (Directory.Exists(Path.GetFullPath(Path.Combine(repository.RootPath, path))) == true)
+                {
+                    return true;
+                }
             }
 
-            GitCommandResult applyPathResult = await _runner.RunAsync(repository.RootPath, _rebaseApplyPathArguments, false, cancellationToken);
-            string applyPath = Path.GetFullPath(Path.Combine(repository.RootPath, applyPathResult.Output.Trim()));
-            return Directory.Exists(applyPath);
+            return false;
         }
 
         public async Task<GitCommandResult> ContinueRebaseAsync(GitRepository repository, CancellationToken cancellationToken = default)
