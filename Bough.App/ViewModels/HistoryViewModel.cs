@@ -85,6 +85,7 @@ namespace Bough.App.ViewModels
         private Task _inspectionLoadTask = Task.CompletedTask;
         private int _inspectionRequest;
         private int _expandRequest;
+        private readonly SemaphoreSlim _expandReaders = new(_expandReaderCount);
         private int _treeRequest;
         private int _treeFilterRequest;
         private Task _listLoadTask = Task.CompletedTask;
@@ -1804,13 +1805,22 @@ namespace Bough.App.ViewModels
 
         private async Task ExpandFilesAsync(Queue<HistoryInspectionFileItem> files, int request)
         {
-            while (files.TryDequeue(out HistoryInspectionFileItem file) == true)
+            // A reader of an earlier request ends after the file it has open. The new ones wait for its place.
+            await _expandReaders.WaitAsync();
+            try
             {
-                if (request != _expandRequest)
+                while (files.TryDequeue(out HistoryInspectionFileItem file) == true)
                 {
-                    return;
+                    if (request != _expandRequest)
+                    {
+                        return;
+                    }
+                    await ExpandFileAsync(file);
                 }
-                await ExpandFileAsync(file);
+            }
+            finally
+            {
+                _expandReaders.Release();
             }
         }
 

@@ -27,6 +27,8 @@ namespace Bough.App.Controls
         private readonly List<IExpandableRow> _watchedItems = [];
         private SortedList<int, Control> _rows = [];
         private double[] _tops;
+        // _viewport belongs to these. _tops can already be newer, because several measures can come before the next arrange.
+        private double[] _arrangedTops;
         private double _closedRowHeight;
         private double _unseenOpenRowHeight;
         private double _rowWidth;
@@ -50,7 +52,7 @@ namespace Bough.App.Controls
             int count = Items.Count;
             if (count == 0)
             {
-                _tops = null;
+                ClearTops();
                 return default;
             }
 
@@ -74,23 +76,23 @@ namespace Bough.App.Controls
             {
                 MeasureRow(_requestedIndex, rowSize);
             }
-            bool wasArranged = _tops != null;
-            if (wasArranged == false)
+            if (_tops == null)
             {
                 UpdateTops();
             }
 
             // The first row on the screen keeps its place when a row above it turns out to be taller or shorter.
-            int firstShown = GetRowIndexAt(_viewport.Top);
-            double firstShownTop = _tops[firstShown];
-            bool canKeepPlace = wasArranged && _rows.ContainsKey(firstShown);
+            double[] shownTops = _arrangedTops ?? _tops;
+            int firstShown = GetRowIndexAt(shownTops, _viewport.Top);
+            double firstShownTop = shownTops[firstShown];
+            bool canKeepPlace = _arrangedTops != null && _rows.ContainsKey(firstShown);
             int last = MeasureDown(firstShown, firstShownTop - _viewport.Top, rowSize);
             int first = MeasureUp(firstShown, firstShownTop - _viewport.Top, rowSize);
             RemoveRowsOutside(first, last, rowSize);
             UpdateTops();
             if (canKeepPlace == true && _tops[firstShown] != firstShownTop)
             {
-                SetAnchor(_rows[firstShown]);
+                SetAnchor(firstShown);
             }
             return new Size(_rowWidth, _tops[count]);
         }
@@ -105,6 +107,7 @@ namespace Bough.App.Controls
             {
                 row.Value.Arrange(new Rect(0, _tops[row.Key], finalSize.Width, row.Value.DesiredSize.Height));
             }
+            _arrangedTops = _tops;
             return finalSize;
         }
 
@@ -119,7 +122,7 @@ namespace Bough.App.Controls
         {
             ClearAnchor();
             _scroller = null;
-            _tops = null;
+            ClearTops();
             UnwatchItems();
             base.OnDetachedFromVisualTree(eventArgs);
         }
@@ -131,13 +134,13 @@ namespace Bough.App.Controls
             _rows.Clear();
             _indexes.Clear();
             _openRowHeights.Clear();
-            _tops = null;
+            ClearTops();
             UnwatchItems();
         }
 
         protected override void OnItemsChanged(IReadOnlyList<object> items, NotifyCollectionChangedEventArgs eventArgs)
         {
-            _tops = null;
+            ClearTops();
             InvalidateMeasure();
             switch (eventArgs.Action)
             {
@@ -303,28 +306,40 @@ namespace Bough.App.Controls
             _rows.Add(index, row);
             _indexes.Add(row, index);
             generator.PrepareItemContainer(row, item, index);
-            AddInternalChild(row);
+            // The Tab key goes through the children in their order, and scrolling up makes rows that belong before the others.
+            InsertInternalChild(_rows.IndexOfKey(index), row);
             generator.ItemContainerPrepared(row, item, index);
             return row;
         }
 
-        // A row with the keyboard focus stays, because it can hold selected text.
+        // Some rows are needed although they are not on the screen.
         private void RemoveRowsOutside(int first, int last, Size rowSize)
         {
-            RemoveRows(index => (index < first || index > last) && IsNeeded(index) == false);
-            foreach (int index in _rows.Keys.Where(index => index < first || index > last).ToArray())
+            // The Tab key enters the list at its first or last row, and the arrow keys enter an opened row of a tree there.
+            HashSet<int> needed = [0, Items.Count - 1];
+            if (_requestedIndex >= 0)
+            {
+                needed.Add(_requestedIndex);
+            }
+            foreach (KeyValuePair<int, Control> row in _rows)
+            {
+                if (row.Value.IsKeyboardFocusWithin == false)
+                {
+                    continue;
+                }
+                // The row can hold selected text, and the keys go on to the rows beside it.
+                // The tree of the framework fails when the row before it is missing.
+                needed.Add(Math.Max(row.Key - 1, 0));
+                needed.Add(row.Key);
+                needed.Add(Math.Min(row.Key + 1, Items.Count - 1));
+            }
+            needed.RemoveWhere(index => index >= first && index <= last);
+
+            RemoveRows(index => (index < first || index > last) && needed.Contains(index) == false);
+            foreach (int index in needed)
             {
                 MeasureRow(index, rowSize);
             }
-        }
-
-        private bool IsNeeded(int index)
-        {
-            if (index == _requestedIndex)
-            {
-                return true;
-            }
-            return _rows[index].IsKeyboardFocusWithin;
         }
 
         private void RemoveRows(Predicate<int> isRemoved)
@@ -400,9 +415,15 @@ namespace Bough.App.Controls
             return _closedRowHeight;
         }
 
-        private int GetRowIndexAt(double position)
+        private void ClearTops()
         {
-            int index = Array.BinarySearch(_tops, position);
+            _tops = null;
+            _arrangedTops = null;
+        }
+
+        private int GetRowIndexAt(double[] tops, double position)
+        {
+            int index = Array.BinarySearch(tops, position);
             if (index < 0)
             {
                 index = ~index - 1;
@@ -456,14 +477,29 @@ namespace Bough.App.Controls
             return false;
         }
 
-        private void SetAnchor(Control row)
+        private void SetAnchor(int index)
         {
             if (_scroller == null)
             {
                 return;
             }
+            if (TrySetAnchor(index) == false)
+            {
+                // The scroll viewer leaves out the margin around the list, so it misses a row with only a few pixels on the screen.
+                TrySetAnchor(index + 1);
+            }
+        }
+
+        private bool TrySetAnchor(int index)
+        {
+            if (_rows.TryGetValue(index, out Control row) == false)
+            {
+                return false;
+            }
+            ClearAnchor();
             _anchor = row;
             _scroller.RegisterAnchorCandidate(row);
+            return _scroller.CurrentAnchor == row;
         }
 
         private void ClearAnchor()

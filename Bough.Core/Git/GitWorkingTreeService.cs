@@ -1379,12 +1379,16 @@ namespace Bough.Core.Git
             GitStagePlan current = plan;
             if (plan.LargeFiles.Count > 0)
             {
-                // The question about large files can stay open for a long time. Without it the plan was read just now.
+                // The question about large files can stay open for a long time, so the whole state is read again.
                 current = await PrepareStagePlanAsync(repository, plan.SelectedPaths, cancellationToken);
                 if (StagePlansMatch(plan, current) == false)
                 {
                     throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
                 }
+            }
+            else
+            {
+                await Task.Run(() => VerifyStageFiles(repository, plan.Files, cancellationToken), cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -1398,6 +1402,70 @@ namespace Bough.Core.Git
             }
 
             await StageFilesAsync(repository, current.Files, cancellationToken);
+        }
+
+        // The plan was read just now and had no large file. Another program can still have removed a file or made it large.
+        private static void VerifyStageFiles(GitRepository repository, IReadOnlyList<GitWorktreeFile> files, CancellationToken cancellationToken)
+        {
+            foreach (GitWorktreeFile file in files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (file.WorktreeStatus == 'D')
+                {
+                    continue;
+                }
+                try
+                {
+                    // Reads a link itself, also when its target is missing.
+                    File.GetAttributes(Path.GetFullPath(Path.Combine(repository.RootPath, file.Path)));
+                }
+                catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    throw new GitException("WorkingStageStateChanged", exception, Array.Empty<object>());
+                }
+                if (FindLargeNewFile(repository, file) != null)
+                {
+                    throw new GitException("WorkingStageStateChanged", null, Array.Empty<object>());
+                }
+            }
+        }
+
+        // Returns null when the file is not new or not large.
+        private static GitLargeFileCandidate FindLargeNewFile(GitRepository repository, GitWorktreeFile file)
+        {
+            bool isNewFile = file.IsUntracked;
+            if (file.WorktreeStatus == 'A')
+            {
+                isNewFile = true;
+            }
+
+            if (isNewFile == false)
+            {
+                return null;
+            }
+
+            string fullPath = Path.GetFullPath(Path.Combine(repository.RootPath, file.Path));
+            if (Directory.Exists(fullPath) == true)
+            {
+                return null;
+            }
+
+            FileInfo information = new(fullPath);
+            if (information.LinkTarget != null)
+            {
+                return null;
+            }
+
+            if (information.Exists == false)
+            {
+                throw new GitException("WorkingNewFileDisappeared", null, file.Path);
+            }
+
+            if (information.Length < _largeNewFileThreshold)
+            {
+                return null;
+            }
+            return new GitLargeFileCandidate(file.Path, information.Length);
         }
 
         // Every new file is looked up on the disk, so it stays off the caller's thread.
@@ -1448,37 +1516,10 @@ namespace Bough.Core.Git
                 }
 
                 files.Add(file);
-                bool isNewFile = file.IsUntracked;
-                if (file.WorktreeStatus == 'A')
+                GitLargeFileCandidate largeFile = FindLargeNewFile(repository, file);
+                if (largeFile != null)
                 {
-                    isNewFile = true;
-                }
-
-                if (isNewFile == false)
-                {
-                    continue;
-                }
-
-                string fullPath = Path.GetFullPath(Path.Combine(repository.RootPath, file.Path));
-                if (Directory.Exists(fullPath) == true)
-                {
-                    continue;
-                }
-
-                FileInfo information = new(fullPath);
-                if (information.LinkTarget != null)
-                {
-                    continue;
-                }
-
-                if (information.Exists == false)
-                {
-                    throw new GitException("WorkingNewFileDisappeared", null, file.Path);
-                }
-
-                if (information.Length >= _largeNewFileThreshold)
-                {
-                    largeFiles.Add(new GitLargeFileCandidate(file.Path, information.Length));
+                    largeFiles.Add(largeFile);
                 }
             }
 
