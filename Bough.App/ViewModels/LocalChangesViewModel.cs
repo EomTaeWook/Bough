@@ -555,8 +555,16 @@ namespace Bough.App.ViewModels
                     return _stringHelper.GetString("LoadingAmendMessage");
                 }
 
+                if (IsMerging() == true)
+                {
+                    if (Amend == true)
+                    {
+                        return _stringHelper.GetString("MergeAmendUnavailable");
+                    }
+                }
+
                 bool usesPreparedMergeMessage = UsesPreparedMergeMessage();
-                if (HasCommitSummary() == false)
+                if (HasSummary(CommitMessage) == false)
                 {
                     if (usesPreparedMergeMessage == false)
                     {
@@ -571,10 +579,6 @@ namespace Bough.App.ViewModels
 
                 if (IsMerging() == true)
                 {
-                    if (Amend == true)
-                    {
-                        return _stringHelper.GetString("MergeAmendUnavailable");
-                    }
                     if (_stagedFiles.Count == 0)
                     {
                         if (_unstagedFiles.Count > 0)
@@ -2013,14 +2017,14 @@ namespace Bough.App.ViewModels
             CommitCommand.NotifyCanExecuteChanged();
         }
 
-        private bool HasCommitSummary()
+        private static bool HasSummary(string message)
         {
-            if (string.IsNullOrWhiteSpace(CommitMessage) == true)
+            if (string.IsNullOrWhiteSpace(message) == true)
             {
                 return false;
             }
 
-            string firstLine = CommitMessage.Split('\n')[0];
+            string firstLine = message.Split('\n')[0];
             return string.IsNullOrWhiteSpace(firstLine) == false;
         }
 
@@ -2050,7 +2054,7 @@ namespace Bough.App.ViewModels
                 return false;
             }
 
-            return string.IsNullOrWhiteSpace(_workingStatus.MergeCommitMessage) == false;
+            return HasSummary(_workingStatus.MergeCommitMessage);
         }
 
         private void UpdateCounts()
@@ -2286,7 +2290,7 @@ namespace Bough.App.ViewModels
                 return false;
             }
 
-            if (HasCommitSummary() == false)
+            if (HasSummary(CommitMessage) == false)
             {
                 if (UsesPreparedMergeMessage() == false)
                 {

@@ -36,6 +36,14 @@ namespace Bough.Core.Git
 
         public async Task<bool> HasStagedChangesAsync(string rootPath, CancellationToken cancellationToken)
         {
+            string root = Path.TrimEndingDirectorySeparator(rootPath);
+            string ceilingDirectory = Path.GetDirectoryName(root) ?? root;
+            // Git treats this value as a list and cannot escape a separator inside a directory name.
+            if (ceilingDirectory.Contains(Path.PathSeparator) == true)
+            {
+                return false;
+            }
+
             if (Path.Exists(Path.Combine(rootPath, ".git")) == false)
             {
                 return false;
@@ -44,7 +52,7 @@ namespace Bough.Core.Git
             // Let Git use the empty tree before the first commit. Without rename detection a rename is a delete and an add.
             // Only staged additions, deletions, modifications and type changes count, never unmerged entries.
             cancellationToken.ThrowIfCancellationRequested();
-            GitCommandResult result = await _runner.RunWithoutRemoteAccessAsync(rootPath, _stagedChangesArguments, cancellationToken);
+            GitCommandResult result = await _runner.RunWithoutRemoteAccessAsync(rootPath, _stagedChangesArguments, cancellationToken, ceilingDirectory);
             return result.ExitCode == 1;
         }
 

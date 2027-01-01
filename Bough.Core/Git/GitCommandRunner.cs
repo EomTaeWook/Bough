@@ -52,12 +52,12 @@ namespace Bough.Core.Git
             return RunCoreAsync(_executableSettings.ExecutablePath, workingDirectory, arguments, null, true, cancellationToken, null, nonInteractive: true, useDefaultSshBatchMode: useDefaultSshBatchMode);
         }
 
-        internal Task<GitCommandResult> RunWithoutRemoteAccessAsync(string workingDirectory, IEnumerable<string> arguments, CancellationToken cancellationToken)
+        internal Task<GitCommandResult> RunWithoutRemoteAccessAsync(string workingDirectory, IEnumerable<string> arguments, CancellationToken cancellationToken, string ceilingDirectory = null)
         {
-            return RunCoreAsync(_executableSettings.ExecutablePath, workingDirectory, arguments, null, true, cancellationToken, null, disableRemoteAccess: true);
+            return RunCoreAsync(_executableSettings.ExecutablePath, workingDirectory, arguments, null, true, cancellationToken, null, disableRemoteAccess: true, ceilingDirectory: ceilingDirectory);
         }
 
-        private async Task<GitCommandResult> RunCoreAsync(string executablePath, string workingDirectory, IEnumerable<string> arguments, IProgress<string> standardErrorProgress, bool allowFailure, CancellationToken cancellationToken, Action processStarted, string standardInput = null, bool nonInteractive = false, bool useDefaultSshBatchMode = false, bool disableRemoteAccess = false)
+        private async Task<GitCommandResult> RunCoreAsync(string executablePath, string workingDirectory, IEnumerable<string> arguments, IProgress<string> standardErrorProgress, bool allowFailure, CancellationToken cancellationToken, Action processStarted, string standardInput = null, bool nonInteractive = false, bool useDefaultSshBatchMode = false, bool disableRemoteAccess = false, string ceilingDirectory = null)
         {
             ProcessStartInfo startInfo = new()
             {
@@ -71,6 +71,15 @@ namespace Bough.Core.Git
                 CreateNoWindow = true
             };
 
+            if (ceilingDirectory != null)
+            {
+                // An inherited explicit repository would bypass discovery and its ceiling.
+                startInfo.Environment.Remove("GIT_DIR");
+                startInfo.Environment.Remove("GIT_WORK_TREE");
+                startInfo.Environment.Remove("GIT_COMMON_DIR");
+                startInfo.Environment.Remove("GIT_INDEX_FILE");
+                startInfo.Environment["GIT_CEILING_DIRECTORIES"] = ceilingDirectory;
+            }
             if (disableRemoteAccess)
             {
                 startInfo.Environment["GIT_NO_LAZY_FETCH"] = "1";
