@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.39 정식 릴리스 게시 완료
+
+- 게시일 2027-01-02 (KST)
+- 태그 및 배포 소스 `f8d065b9dd68f558cb9c3764207d4983c7e56d87`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.39)
+- [Bough-v1.0.39-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.39/Bough-v1.0.39-win-x64.exe) · 104746037바이트 · GitHub digest `sha256:6c62fa9fc30f0abca59dbd099d5027197971321e79919603ce331ca5541bf22e`
+- [Bough-v1.0.39-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.39/Bough-v1.0.39-osx-arm64.app.zip) · 44928788바이트 · GitHub digest `sha256:574ed175cd2880d67015a450ebbd5ce2be067d8500b90f621a56e06048d3e17f`
+- [Bough-v1.0.39-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.39/Bough-v1.0.39-osx-x64.app.zip) · 46940576바이트 · GitHub digest `sha256:a707068cdcc18cc1cfa2182d010e1945434b75d42a3d5e16f927956aa7a04bb1`
+
+**Git LFS로 바꾸고 Push** 도중 브랜치를 옮기지 못했는데 다른 프로그램이 Git 인덱스를 잠그고 있어 스테이징까지 되돌리지 못하면, 처음 오류에 이어 스테이징에 남은 파일과 해제한 뒤 다시 Push하는 방법을 알린다. 작업을 중단한 경우에도 같다.
+
+경로에 쉼표가 있으면 LFS 규칙에 `?`로 적히고, 바꾸기가 끝날 무렵 다른 프로그램이 저장한 `.gitattributes` 수정은 사라질 수 있다. 바꾸는 마지막 순간에 같은 큰 파일을 직접 스테이징했고 브랜치도 옮기지 못하면 그 파일은 LFS 포인터로 스테이징되어 있을 수 있다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, GitHub로 보내는 실제 Push와 Git LFS 전송, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.38 정식 릴리스 게시 완료
 
 - 게시일 2027-01-02 (KST)
