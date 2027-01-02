@@ -23,6 +23,7 @@ namespace Bough.Core.Git
         private const int _submoduleReaderCount = 4;
         private const string _submodulePathPattern = "^submodule\\..*\\.path$";
         private static readonly string[] _submoduleUpstreamArguments = new string[] { "for-each-ref", "--format=%(refname)%00%(HEAD)%00%(upstream:remotename)%00%(upstream:remoteref)", "refs/heads" };
+        private static readonly string[] _branchHistoryArguments = new string[] { "rev-list", "-g", "--branches" };
         private static readonly string[] _remoteAddressArguments = new string[] { "remote", "-v" };
         private static readonly string[] _remoteArguments = new string[] { "remote" };
         private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "--quiet", "--short", "HEAD" };
@@ -672,10 +673,10 @@ namespace Bough.Core.Git
                 if (fetch.ExitCode != 0)
                 {
                     string details = await SanitizeErrorAsync(new GitRepository(childRoot, string.Empty, string.Empty), remote, fetch, cancellationToken);
-                    // The server answers this when the parent was pushed without the submodule commit that it records.
+                    // The server does not have this commit. It was not pushed, or this remote is not the one that it was pushed to.
                     if (fetch.Error.Contains("not our ref " + target, StringComparison.Ordinal))
                     {
-                        throw new GitRemoteOperationException("RemotePullSubmoduleNotPushed", details, target.Substring(0, 8), remote);
+                        throw new GitRemoteOperationException("RemotePullSubmoduleNotOnRemote", details, target.Substring(0, 8), remote);
                     }
                     throw new GitRemoteOperationException("RemotePullSubmoduleFetchFailed", details, fetch.ExitCode);
                 }
@@ -1187,7 +1188,7 @@ namespace Bough.Core.Git
             bool destinationChanged = firstPush == true || remote != current.UpstreamRemote || branch != current.UpstreamBranch;
             if (destinationChanged == false && current.Ahead == 0)
             {
-                return new GitPushResult(false);
+                return new GitPushResult();
             }
 
             await VerifyBranchNameAsync(repository, branch, cancellationToken);
@@ -1196,7 +1197,13 @@ namespace Bough.Core.Git
                 throw new GitException("RemotePushTargetConfirmationRequired", null, remote, branch);
             }
 
-            if (target.SubmoduleSettings != null)
+            IReadOnlyList<GitUnsentSubmodule> unsentSubmodules = [];
+            if (target.SubmoduleSettings == null)
+            {
+                // After the push, Git no longer tells which commits were new for the remote.
+                unsentSubmodules = await FindUnsentSubmodulesAsync(repository.RootPath, remote, current.HeadHash, cancellationToken);
+            }
+            else
             {
                 IReadOnlyList<GitSubmoduleCommit> submodules = await ReadSubmoduleCommitsAsync(repository.RootPath, current.HeadHash, cancellationToken);
                 if (submodules.Count > 0)
@@ -1218,27 +1225,173 @@ namespace Bough.Core.Git
             {
                 throw await CreateCommandFailureAsync("RemotePushFailed", repository, remote, branch, result, cancellationToken);
             }
-            GitUnsentParentLink unsentParentLink = await FindUnsentParentLinkAsync(repository.RootPath, current.HeadHash);
-            if (firstPush == false)
+            GitUnsentParentLink unsentParentLink = await FindUnsentParentLinkAsync(repository.RootPath, remote, current.HeadHash);
+            Exception upstreamError = null;
+            if (firstPush == true)
             {
-                return new GitPushResult(true, null, unsentParentLink);
+                try
+                {
+                    await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
+                }
+                catch (Exception exception)
+                {
+                    // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
+                    upstreamError = exception;
+                }
             }
+            return new GitPushResult(upstreamError, unsentParentLink, unsentSubmodules);
+        }
 
+        // Lists the submodule commits that others would miss after a push of their parent alone. The push does not wait for them or depend on them.
+        private async Task<IReadOnlyList<GitUnsentSubmodule>> FindUnsentSubmodulesAsync(string root, string remote, string commit, CancellationToken cancellationToken)
+        {
+            ConcurrentBag<GitUnsentSubmodule> unsent = [];
             try
             {
-                await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
+                IReadOnlyList<GitSubmoduleCommit> submodules = await ReadSubmoduleCommitsAsync(root, commit, cancellationToken);
+                ParallelOptions options = new() { MaxDegreeOfParallelism = _submoduleReaderCount, CancellationToken = cancellationToken };
+                await Parallel.ForEachAsync(submodules, options, async (submodule, token) =>
+                {
+                    string[] sharedRemotes = await FindSharedRemotesAsync(root, commit, submodule, token);
+                    if (await IsUnsentAsync(submodule, sharedRemotes, null, token) == false)
+                    {
+                        return;
+                    }
+                    string changed = await ReadPullSubmoduleCommandAsync(root, ["--literal-pathspecs", "rev-list", "--max-count=1", commit, "--not", "--remotes=" + remote, "--", submodule.Path], token);
+                    bool isNew = changed.Length > 0;
+                    if (isNew == false && await WasOnBranchAsync(submodule, token) == false)
+                    {
+                        return;
+                    }
+                    unsent.Add(new GitUnsentSubmodule(submodule.Path, submodule.CommitHash, sharedRemotes.FirstOrDefault(), isNew));
+                });
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not OperationCanceledException)
             {
-                // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
-                return new GitPushResult(true, exception, unsentParentLink);
+                // A submodule that cannot be read must not stop a push that leaves it out.
             }
-            return new GitPushResult(true, null, unsentParentLink);
+            return unsent.OrderBy(submodule => submodule.Path, StringComparer.Ordinal).ToArray();
+        }
+
+        // Tells whether the commit of the submodule is on none of these remotes. Without names, all remotes count.
+        private async Task<bool> IsUnsentAsync(GitSubmoduleCommit submodule, string[] remotes, string sentCommit, CancellationToken cancellationToken)
+        {
+            List<string> arguments = ["rev-list", "--max-count=1", submodule.CommitHash, "--not"];
+            if (remotes.Length == 0)
+            {
+                arguments.Add("--remotes");
+            }
+            arguments.AddRange(remotes.Select(remote => "--remotes=" + remote));
+            if (sentCommit != null)
+            {
+                // A clone of one branch does not follow the other branches of the remote.
+                arguments.Add(sentCommit);
+            }
+            GitCommandResult missing = await _runner.RunWithoutRemoteAccessAsync(submodule.RootPath, arguments, cancellationToken);
+            if (missing.ExitCode != 0)
+            {
+                // The commit was never here, so the person who recorded it is the one who can send it.
+                return false;
+            }
+            if (missing.Output.Length == 0)
+            {
+                return false;
+            }
+
+            IReadOnlyList<string> branches = await ReadBranchesWithCommitAsync(submodule, cancellationToken);
+            if (branches.Count > 0)
+            {
+                return true;
+            }
+            // A release can be a tag on a commit that no branch has.
+            return await IsMissingFromAsync(submodule, "--tags", cancellationToken);
+        }
+
+        // Tells whether a local branch has or had the commit. A pull of the parent brings a commit that somebody else sent, and the
+        // submodule does not learn which remote branch it is on. So a commit that was never on a branch here does not count as unsent.
+        private async Task<bool> WasOnBranchAsync(GitSubmoduleCommit submodule, CancellationToken cancellationToken)
+        {
+            string earlierCommits = await ReadPullSubmoduleCommandAsync(submodule.RootPath, _branchHistoryArguments, cancellationToken);
+            string excluded = string.Concat(earlierCommits.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(hash => "^" + hash + "\n"));
+            GitCommandResult others = await _runner.RunWithInputAsync(submodule.RootPath, ["rev-list", "--stdin", "--max-count=1", submodule.CommitHash, "--not", "--branches"], excluded, cancellationToken);
+            return others.Output.Length == 0;
+        }
+
+        // Returns the remotes of the submodule with the address in the .gitmodules file of its parent, because others get the submodule from there.
+        // Empty when there is no choice between remotes or none of them has that address.
+        private async Task<string[]> FindSharedRemotesAsync(string parentRoot, string parentCommit, GitSubmoduleCommit submodule, CancellationToken cancellationToken)
+        {
+            Dictionary<string, string> addresses = new(StringComparer.Ordinal);
+            string remotes = await ReadPullSubmoduleCommandAsync(submodule.RootPath, _remoteAddressArguments, cancellationToken);
+            foreach (string row in remotes.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int nameEnd = row.IndexOf('\t');
+                int addressEnd = row.LastIndexOf(" (fetch)", StringComparison.Ordinal);
+                if (addressEnd > nameEnd)
+                {
+                    addresses[row[..nameEnd]] = SimplifyAddress(row[(nameEnd + 1)..addressEnd]);
+                }
+            }
+            if (addresses.Count < 2)
+            {
+                return [];
+            }
+
+            Dictionary<string, string> recorded = await ReadRecordedSubmodulePathsAsync(parentRoot, parentCommit, cancellationToken);
+            string name = recorded.FirstOrDefault(entry => entry.Value == submodule.Path).Key;
+            GitCommandResult url = await _runner.RunWithoutRemoteAccessAsync(parentRoot, ["config", "--blob", parentCommit + ":.gitmodules", "--get", $"submodule.{name}.url"], cancellationToken);
+            if (url.ExitCode != 0)
+            {
+                return [];
+            }
+            string recordedAddress = url.Output.Trim();
+            bool isRelative = recordedAddress.StartsWith("./", StringComparison.Ordinal) == true || recordedAddress.StartsWith("../", StringComparison.Ordinal) == true;
+            List<string> arguments = ["ls-remote", "--get-url"];
+            if (isRelative == false)
+            {
+                arguments.AddRange(["--", recordedAddress]);
+            }
+            // Git settings can replace a part of an address. This gives the one that is used, and without an address the one of the parent.
+            GitCommandResult used = await _runner.RunWithoutRemoteAccessAsync(parentRoot, arguments, cancellationToken);
+            if (used.ExitCode != 0)
+            {
+                return [];
+            }
+
+            string sharedAddress = SimplifyAddress(used.Output);
+            if (isRelative == true)
+            {
+                foreach (string part in recordedAddress.Split('/'))
+                {
+                    if (part == "..")
+                    {
+                        sharedAddress = sharedAddress[..Math.Max(0, sharedAddress.LastIndexOf('/'))];
+                    }
+                    else if (part != ".")
+                    {
+                        sharedAddress += "/" + part;
+                    }
+                }
+                sharedAddress = SimplifyAddress(sharedAddress);
+            }
+            return addresses.Keys.Where(remote => addresses[remote] == sharedAddress).ToArray();
+        }
+
+        // Leaves the host and the path, so that the HTTPS and SSH addresses of one repository are equal.
+        private static string SimplifyAddress(string address)
+        {
+            string simplified = Regex.Replace(address.Trim().Replace('\\', '/'), "^(?:[a-z][a-z0-9+.-]*://)?/*(?:[^@/]*@)?", string.Empty, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            simplified = Regex.Replace(simplified, @"^([^/:]+)(?::\d+)?[:/]+", "$1/").TrimEnd('/');
+            if (simplified.EndsWith(".git", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                simplified = simplified[..^".git".Length].TrimEnd('/');
+            }
+            return simplified.ToLowerInvariant();
         }
 
         // A server can refuse a submodule commit after its parent was sent. When Git LFS then replaces that commit, the parent still names the old one.
-        // Returns null when this is not a submodule or its parent uses a commit that was sent.
-        private async Task<GitUnsentParentLink> FindUnsentParentLinkAsync(string root, string sentCommit)
+        // Returns null when this is not a submodule or others can get the commit that its parent uses.
+        private async Task<GitUnsentParentLink> FindUnsentParentLinkAsync(string root, string remote, string sentCommit)
         {
             try
             {
@@ -1249,12 +1402,23 @@ namespace Bough.Core.Git
                 }
                 string path = Path.GetRelativePath(parentRoot, root).Replace(Path.DirectorySeparatorChar, '/');
                 string recordedCommit = (await ReadPullSubmoduleCommandAsync(parentRoot, ["rev-parse", "--verify", "HEAD:" + path], CancellationToken.None)).Trim();
-                string unsent = await ReadPullSubmoduleCommandAsync(root, ["rev-list", "--max-count=1", recordedCommit, "--not", sentCommit, "--remotes"], CancellationToken.None);
-                if (unsent.Length == 0)
+                GitSubmoduleCommit submodule = new(path, recordedCommit, root);
+                string[] sharedRemotes = await FindSharedRemotesAsync(parentRoot, "HEAD", submodule, CancellationToken.None);
+                string missingRemote = null;
+                if (sharedRemotes.Length > 0 && sharedRemotes.Contains(remote) == false)
+                {
+                    missingRemote = sharedRemotes[0];
+                    sentCommit = null;
+                }
+                if (await IsUnsentAsync(submodule, sharedRemotes, sentCommit, CancellationToken.None) == false)
                 {
                     return null;
                 }
-                return new GitUnsentParentLink(parentRoot, recordedCommit);
+                if (await WasOnBranchAsync(submodule, CancellationToken.None) == false)
+                {
+                    return null;
+                }
+                return new GitUnsentParentLink(parentRoot, recordedCommit, missingRemote);
             }
             catch (Exception)
             {

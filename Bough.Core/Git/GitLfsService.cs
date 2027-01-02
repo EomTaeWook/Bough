@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,6 +18,9 @@ namespace Bough.Core.Git
         // GitHub stops a push when a file in it is larger than 100 MiB.
         private const long _gitHubFileLimit = 100 * 1024 * 1024;
         private const string _gitHubAddressPattern = @"^(?:[a-z+]+://)?(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?[:/]";
+        // Git LFS reads no more than this to tell a pointer from a file.
+        private const int _pointerSizeLimit = 1024;
+        private const string _pointerPattern = @"\Aversion https://git-lfs\.github\.com/spec/v1\n(?:ext-\d+-[^\n]+\n)*oid sha256:(?<hash>[0-9a-f]{64})\nsize (?<size>\d+)\n?\z";
         private const int _fileBatchSize = 100;
         private const int _indexAttemptCount = 15;
         private const int _indexRetryMilliseconds = 200;
@@ -131,6 +136,7 @@ namespace Bough.Core.Git
             await VerifyOnlyTheseFilesMatchAsync(root, commit, files, cancellationToken);
 
             string[] locations = (await _runner.RunAsync(root, _locationArguments, false, cancellationToken)).Output.Split('\n', StringSplitOptions.TrimEntries);
+            string storage = await FindStorageAsync(root, locations[0], cancellationToken);
             string scratch = Path.Combine(locations[0], "bough-lfs-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -145,7 +151,7 @@ namespace Bough.Core.Git
                     throw new GitException("LfsConvertBranchChanged", null, Array.Empty<object>());
                 }
                 await CreateScratchRepositoryAsync(root, scratch, locations, references, cancellationToken);
-                string output = await MakeCommitsAsync(root, scratch, locations[0], branchReference, sentCommits, files, cancellationToken);
+                string output = await MakeCommitsAsync(scratch, storage, branchReference, sentCommits, files, cancellationToken);
                 Dictionary<string, string> newReferences = await ReadNewReferencesAsync(scratch, references, cancellationToken);
                 if (newReferences.TryGetValue(branchReference, out string newCommit) == false)
                 {
@@ -164,7 +170,7 @@ namespace Bough.Core.Git
                 }
                 catch (Exception exception)
                 {
-                    GitException stagedFilesError = await RestoreStagedFilesAsync(root, commit, newCommit, files, exception);
+                    GitException stagedFilesError = await RestoreStagedFilesAsync(root, storage, commit, newCommit, files, exception);
                     if (stagedFilesError != null)
                     {
                         throw stagedFilesError;
@@ -250,19 +256,23 @@ namespace Bough.Core.Git
             await _runner.RunWithInputAsync(scratch, ["--git-dir=" + scratch, "update-ref", "--stdin"], commands, cancellationToken);
         }
 
-        private async Task<string> MakeCommitsAsync(string root, string scratch, string commonDirectory, string branchReference, string[] sentCommits, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        // Returns the folder where the repository keeps the content of its LFS files.
+        private async Task<string> FindStorageAsync(string root, string commonDirectory, CancellationToken cancellationToken)
         {
-            // The large files go straight to the place where the repository keeps its LFS files.
             GitCommandResult storage = await _runner.RunQueryAsync(root, _storageArguments, cancellationToken);
             string storagePath = storage.Output.Trim();
             if (storagePath.Length == 0)
             {
                 storagePath = "lfs";
             }
-            storagePath = Path.GetFullPath(Path.Combine(commonDirectory, storagePath));
+            return Path.GetFullPath(Path.Combine(commonDirectory, storagePath));
+        }
 
+        private async Task<string> MakeCommitsAsync(string scratch, string storage, string branchReference, string[] sentCommits, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        {
             string paths = string.Join(',', files.Select(file => "/" + CreatePattern(file.Path)));
-            List<string> arguments = ["--git-dir=" + scratch, "-c", "lfs.storage=" + storagePath, "-c", "core.hooksPath=" + Path.Combine(scratch, "hooks")];
+            // The large files go straight to the storage of the repository.
+            List<string> arguments = ["--git-dir=" + scratch, "-c", "lfs.storage=" + storage, "-c", "core.hooksPath=" + Path.Combine(scratch, "hooks")];
             arguments.AddRange(["lfs", "migrate", "import", "--yes", "--skip-fetch", "--include-ref=" + branchReference, "--include=" + paths]);
             arguments.AddRange(sentCommits.Select(hash => "--exclude-ref=" + hash));
             GitCommandResult result = await _runner.RunAsync(scratch, arguments, true, cancellationToken);
@@ -336,7 +346,7 @@ namespace Bough.Core.Git
 
         // Runs when the branch did not move to the new commits after all, because of the given reason.
         // Returns an error with that reason when the user has to look after staged files, and null otherwise.
-        private async Task<GitException> RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason)
+        private async Task<GitException> RestoreStagedFilesAsync(string root, string storage, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason)
         {
             string details = string.Empty;
             if (reason is GitRemoteOperationException remoteReason)
@@ -354,7 +364,7 @@ namespace Bough.Core.Git
                         return null;
                     }
                     details = (details + "\n\n" + result.Output + result.Error).Trim();
-                    return await DescribeStagedFilesAsync(root, newCommit, files, reason, details);
+                    return await DescribeStagedFilesAsync(root, storage, newCommit, files, reason, details);
                 }
 
                 // Another program committed the new files just now. The old ones would look like staged changes back to them.
@@ -378,7 +388,7 @@ namespace Bough.Core.Git
         }
 
         // Nothing is lost, but the user has to know about staged files that came from this work, and why the work stopped.
-        private async Task<GitException> DescribeStagedFilesAsync(string root, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason, string details)
+        private async Task<GitException> DescribeStagedFilesAsync(string root, string storage, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason, string details)
         {
             string[] staged = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
             // These have content that the user staged, so they must not be named as files to unstage.
@@ -390,25 +400,77 @@ namespace Bough.Core.Git
             }
 
             GitRemoteOperationException error = new("LfsStagedFilesLeft", details, reason, string.Join('\n', left));
-            string[] pointers = await FindStagedPointersAsync(root, staged.Intersect(others).ToArray());
-            if (pointers.Length == 0)
+            List<string> unchangedFiles = [];
+            List<string> changedFiles = [];
+            foreach (KeyValuePair<string, Match> pointer in await ReadStagedPointersAsync(root, staged.Intersect(others).ToArray()))
             {
-                return error;
+                string hash = pointer.Value.Groups["hash"].Value;
+                if (await HasContentAsync(Path.Combine(root, pointer.Key), hash, pointer.Value.Groups["size"].Value) == true)
+                {
+                    unchangedFiles.Add(pointer.Key);
+                    continue;
+                }
+                // Staging this file again replaces what the user staged, so the message names the only copy of it.
+                changedFiles.Add($"{pointer.Key} → {Path.Combine(storage, "objects", hash[..2], hash[2..4], hash)}");
             }
-            return new GitRemoteOperationException("LfsStagedPointersLeft", details, error, string.Join('\n', pointers));
+            if (unchangedFiles.Count > 0)
+            {
+                error = new GitRemoteOperationException("LfsStagedPointersLeft", details, error, string.Join('\n', unchangedFiles));
+            }
+            if (changedFiles.Count > 0)
+            {
+                error = new GitRemoteOperationException("LfsStagedPointersChanged", details, error, string.Join('\n', changedFiles));
+            }
+            return error;
         }
 
         // The new rules were staged already, so Git made pointers of large files that the user staged after them.
-        private async Task<string[]> FindStagedPointersAsync(string root, string[] paths)
+        private async Task<Dictionary<string, Match>> ReadStagedPointersAsync(string root, string[] paths)
         {
+            Dictionary<string, Match> pointers = new(StringComparer.Ordinal);
             if (paths.Length == 0)
             {
-                return [];
+                return pointers;
             }
             List<string> arguments = ["grep", "--cached", "--no-recurse-submodules", "-l", "-z", "-F", "-e", "version https://git-lfs.github.com/spec/v1", "--"];
             arguments.AddRange(paths.Select(path => ":(top,literal)" + path));
             GitCommandResult result = await _runner.RunQueryAsync(root, arguments, CancellationToken.None);
-            return result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+            foreach (string path in result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+            {
+                // Other files can have the same text in them, and they can be too large to read here.
+                GitCommandResult size = await _runner.RunAsync(root, ["cat-file", "-s", ":0:" + path], false, CancellationToken.None);
+                if (long.Parse(size.Output, CultureInfo.InvariantCulture) > _pointerSizeLimit)
+                {
+                    continue;
+                }
+                GitCommandResult content = await _runner.RunAsync(root, ["cat-file", "blob", ":0:" + path], false, CancellationToken.None);
+                Match pointer = Regex.Match(content.Output, _pointerPattern, RegexOptions.CultureInvariant);
+                if (pointer.Success == true)
+                {
+                    pointers[path] = pointer;
+                }
+            }
+            return pointers;
+        }
+
+        // Tells whether the file in the folder is the one that the pointer stands for.
+        private static async Task<bool> HasContentAsync(string path, string hash, string size)
+        {
+            try
+            {
+                using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                if (file.Length.ToString(CultureInfo.InvariantCulture) != size)
+                {
+                    return false;
+                }
+                byte[] actual = await SHA256.HashDataAsync(file);
+                return Convert.ToHexStringLower(actual) == hash;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The file is gone or cannot be read, so the staged content has to be kept.
+                return false;
+            }
         }
 
         // Returns the files of this work that are staged with other content than in the commit.

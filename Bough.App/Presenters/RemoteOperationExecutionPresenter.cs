@@ -406,7 +406,7 @@ namespace Bough.App.Presenters
             {
                 submodulePush = new GitSubmodulePush(_strings.GetString("RemotePushAction"), new Progress<string>(path => ShowSubmodulePush(request, path)));
             }
-            bool needsParentCommit = false;
+            bool needsAttention = false;
             bool succeeded = await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
                 IReadOnlyList<GitLargeFileCandidate> rejectedFiles = await Task.Run(() => _service.FindRejectedPushFilesAsync(repository, state, target, token), token);
@@ -474,17 +474,45 @@ namespace Bough.App.Presenters
                 }
                 if (result.UnsentParentLink != null)
                 {
-                    needsParentCommit = true;
-                    completion = new LocalizedText("RemotePushCompletedWithUnsentParent", completion, Path.GetFileName(result.UnsentParentLink.ParentRootPath), result.UnsentParentLink.CommitHash.Substring(0, 8));
+                    needsAttention = true;
+                    completion = CreateUnsentParentText(completion, result.UnsentParentLink);
+                }
+                if (result.UnsentSubmodules.Count > 0)
+                {
+                    // Once the user knows, later commits that leave the submodule alone must not stop for it.
+                    needsAttention = needsAttention || result.UnsentSubmodules.Any(submodule => submodule.IsNew);
+                    completion = new LocalizedText("RemotePushCompletedWithUnsentSubmodules", completion, string.Join('\n', result.UnsentSubmodules.Select(DescribeUnsentSubmodule)));
                 }
                 return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded, detailLines: detailLines);
             }, cancellationToken);
-            if (needsParentCommit == true)
+            if (needsAttention == true)
             {
                 // The window of a push after a commit closes by itself on success, and the user has to read this.
                 return false;
             }
             return succeeded;
+        }
+
+        private static LocalizedText CreateUnsentParentText(LocalizedText completion, GitUnsentParentLink link)
+        {
+            string parentName = Path.GetFileName(link.ParentRootPath);
+            string commit = link.CommitHash.Substring(0, 8);
+            if (link.MissingRemote != null)
+            {
+                return new LocalizedText("RemotePushCompletedToOtherRemote", completion, parentName, commit, link.MissingRemote);
+            }
+            return new LocalizedText("RemotePushCompletedWithUnsentParent", completion, parentName, commit);
+        }
+
+        private static string DescribeUnsentSubmodule(GitUnsentSubmodule submodule)
+        {
+            string description = $"{submodule.Path} ({submodule.CommitHash.Substring(0, 8)})";
+            if (submodule.MissingRemote != null)
+            {
+                // The submodule can have nothing to push to the remote of its branch.
+                description += " → " + submodule.MissingRemote;
+            }
+            return description;
         }
 
         // The submodules that were sent stay on their remotes, so the message has to name them.

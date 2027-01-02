@@ -7981,9 +7981,9 @@
   },
   {
     "Id": 3431,
-    "Name": "RemotePullSubmoduleNotPushed",
-    "Kor": "상위 저장소가 지정한 커밋({0})이 서브모듈의 원격 {1}에 없어 받지 못했습니다. 그 커밋을 만든 PC에서 서브모듈을 먼저 Push해야 합니다. 큰 파일 때문에 거부되어 Git LFS로 바꾸면 커밋이 달라지므로, 상위 저장소에서 서브모듈 변경도 커밋해 Push해야 합니다. 그 뒤 다시 Pull하세요.",
-    "Eng": "The commit that the parent repository records ({0}) is not on the submodule's remote {1}, so it could not be fetched. The submodule has to be pushed first from the computer where that commit was made. If a large file was rejected and is moved to Git LFS, the commit changes, so the submodule change has to be committed and pushed in the parent repository too. Then pull again."
+    "Name": "RemotePullSubmoduleNotOnRemote",
+    "Kor": "상위 저장소가 지정한 커밋({0})을 서브모듈의 원격 {1}에서 받을 수 없습니다. 이 원격의 주소가 맞는지, 그 커밋을 만든 PC에서 서브모듈을 Push했는지 확인하세요. 큰 파일 때문에 Push가 거부되어 Git LFS로 바꾸면 커밋이 달라지므로, 상위 저장소에서 서브모듈 변경도 커밋해 Push해야 합니다. 그 뒤 다시 Pull하세요.",
+    "Eng": "The commit that the parent repository records ({0}) cannot be fetched from the submodule's remote {1}. Check whether the address of this remote is right, and whether the submodule was pushed from the computer where that commit was made. If a large file was rejected and is moved to Git LFS, the commit changes, so the submodule change has to be committed and pushed in the parent repository too. Then pull again."
   },
   {
     "Id": 3432,
@@ -8008,5 +8008,23 @@
     "Name": "RemotePushCompletedWithUnsentParent",
     "Kor": "{0}\n상위 저장소({1})가 지정한 커밋({2})은 이 서브모듈의 원격에 없어 다른 PC에서 받을 수 없습니다. 상위 저장소를 열어 서브모듈 변경을 커밋하고 Push하세요.",
     "Eng": "{0}\nThe parent repository ({1}) records a commit ({2}) that is not on the remote of this submodule, so other computers cannot get it. Open the parent repository, commit the submodule change, and push it."
+  },
+  {
+    "Id": 3436,
+    "Name": "LfsStagedPointersChanged",
+    "Kor": "{0}\n다음 파일은 스테이징한 내용이 지금 작업 폴더의 파일과 다릅니다. 스테이징한 내용이 필요하면 화살표 뒤의 파일을 먼저 다른 곳에 복사해 두세요. 그런 다음 .gitattributes의 스테이징을 해제하고, 이 파일도 스테이징을 해제했다가 다시 스테이징하면 작업 폴더에 있는 내용이 들어갑니다:\n{1}",
+    "Eng": "{0}\nWhat you staged for these files is not what is in the working folder now. If you need the staged content, first copy the file after the arrow to another place. Then unstage .gitattributes, unstage these files too, and stage them again to stage what is in the working folder:\n{1}"
+  },
+  {
+    "Id": 3437,
+    "Name": "RemotePushCompletedToOtherRemote",
+    "Kor": "{0}\n상위 저장소({1})가 지정한 커밋({2})이 상위 저장소의 .gitmodules에 적힌 원격({3})에는 없어 다른 PC에서 받을 수 없습니다. 그 커밋이 든 브랜치를 {3}에도 Push하세요. 다른 곳에서 이미 올렸다면 Fetch로 확인하세요.",
+    "Eng": "{0}\nThe parent repository ({1}) records a commit ({2}) that is not on the remote in its .gitmodules file ({3}), so other computers cannot get it. Push the branch with that commit to {3} too. If it was already sent there from another place, fetch to check."
+  },
+  {
+    "Id": 3438,
+    "Name": "RemotePushCompletedWithUnsentSubmodules",
+    "Kor": "{0}\n이 저장소가 지정한 다음 서브모듈 커밋은 서브모듈의 원격에 없어 다른 PC에서 받을 수 없습니다. 서브모듈을 열어 그 커밋을 Push하세요. 화살표가 있으면 그 뒤의 원격으로 보내야 합니다:\n{1}",
+    "Eng": "{0}\nThis repository records submodule commits that are not on the remote of the submodule, so other computers cannot get them. Open the submodule and push the commit. If there is an arrow, push to the remote after it:\n{1}"
   }
 ]

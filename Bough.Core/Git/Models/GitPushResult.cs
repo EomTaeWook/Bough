@@ -1,21 +1,30 @@
 using System;
+using System.Collections.Generic;
 
 namespace Bough.Core.Git.Models
 {
     public class GitPushResult
     {
-        public GitPushResult(bool hasSent, Exception upstreamError = null, GitUnsentParentLink unsentParentLink = null)
+        // For a push that had nothing new to send.
+        public GitPushResult()
         {
-            HasSent = hasSent;
-            UpstreamError = upstreamError;
-            UnsentParentLink = unsentParentLink;
+            UnsentSubmodules = [];
         }
 
-        // False when there was nothing new to send.
+        public GitPushResult(Exception upstreamError, GitUnsentParentLink unsentParentLink, IReadOnlyList<GitUnsentSubmodule> unsentSubmodules)
+        {
+            HasSent = true;
+            UpstreamError = upstreamError;
+            UnsentParentLink = unsentParentLink;
+            UnsentSubmodules = unsentSubmodules;
+        }
+
         public bool HasSent { get; }
         // Why the target could not become the upstream although the first push arrived. Null otherwise.
         public Exception UpstreamError { get; }
-        // Set when this is a submodule and its parent still uses a commit that was not sent. Null otherwise.
+        // Set when this is a submodule and its parent uses a commit that others cannot get. Null otherwise.
         public GitUnsentParentLink UnsentParentLink { get; }
+        // Empty also when the push was asked to send the submodules, because it does not leave them out.
+        public IReadOnlyList<GitUnsentSubmodule> UnsentSubmodules { get; }
     }
 }
