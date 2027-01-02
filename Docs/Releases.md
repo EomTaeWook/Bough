@@ -1,5 +1,23 @@
 # 릴리스
 
+## v1.0.36 정식 릴리스 게시 완료
+
+- 게시일 2027-01-02 (KST)
+- 태그 및 배포 소스 `20e3683eeddacc613fd27e45186d2f355c901bef`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.36)
+- [Bough-v1.0.36-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.36/Bough-v1.0.36-win-x64.exe) · 104733749바이트 · GitHub digest `sha256:77e2927ecb3ce5e241be27f86323e143f97f64b8d0da1bfd60b1401a1ccdc919`
+- [Bough-v1.0.36-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.36/Bough-v1.0.36-osx-arm64.app.zip) · 44927207바이트 · GitHub digest `sha256:c8ed888593abac0dc9593d6fc675d83af1a4102be555f1d819c8b018972415b9`
+- [Bough-v1.0.36-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.36/Bough-v1.0.36-osx-x64.app.zip) · 46933702바이트 · GitHub digest `sha256:d79dc5e2898cf7dfe241ee67fc36716414cc6a0d1ba96f829824f06ea8aadf3c`
+
+GitHub로 보낼 커밋에 100 MiB를 넘는 파일이 있으면 Push하기 전에 알리고, 사용자가 고르면 아직 보내지 않은 커밋을 Git LFS로 바꿔 보낸다. 바꾸는 동안 고치거나 스테이징한 내용은 남는다. 10 MiB 이상인 새 파일은 스테이징할 때 Git LFS를 고를 수 있다. 브랜치 Push는 브랜치 이름 대신 마지막으로 확인한 커밋 해시를 보낸다.
+
+Push하기 전에 보낼 커밋이 쓰는 서브모듈 커밋 중 원격에 없는 것을 먼저 보내고, 보내지 못하면 현재 저장소도 보내지 않는다. 범위는 **설정 → 일반 → 기본 Push 범위**(초기값 서브모듈까지)에 저장하고, 상단 Push 화살표 메뉴에서 이번에만 바꿀 수 있다. 보낼 곳과 주소는 Push를 누른 때 정하고 보내기 직전에 달라졌으면 멈춘다. 브랜치·태그가 많은 저장소, 파일이 많은 커밋, 긴 diff는 화면에 보이는 줄만 만들고 그리며, 커밋 선택·스테이징·커밋·새로 고침의 Git 조회를 줄였다.
+
+Git 설정 `push.recurseSubmodules`와 `submodule.recurse`는 브랜치 Push에 적용하지 않는다. 서브모듈 커밋이 원격에 있는지는 마지막으로 Fetch한 상태로 판단하며, 보낼 브랜치를 하나로 정할 수 없으면 멈춘다. 서브모듈만 따로 보내는 버튼은 없다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, GitHub로 보내는 실제 Push와 Git LFS 전송, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.35 정식 릴리스 게시 완료
 
 - 게시일 2027-01-01 (KST)
