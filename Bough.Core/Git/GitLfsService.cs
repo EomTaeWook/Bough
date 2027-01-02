@@ -162,9 +162,9 @@ namespace Bough.Core.Git
                     cancellationToken.ThrowIfCancellationRequested();
                     await MoveReferencesAsync(root, branchReference, references, newReferences);
                 }
-                catch
+                catch (Exception exception)
                 {
-                    await RestoreStagedFilesAsync(root, commit, newCommit, files);
+                    await RestoreStagedFilesAsync(root, commit, newCommit, files, exception);
                     throw;
                 }
                 await WriteAttributesFileAsync(root);
@@ -322,22 +322,25 @@ namespace Bough.Core.Git
             }
 
             await VerifyUnchangedAsync(root, branchReference, commit, cancellationToken);
-            string changed = await FindStagedFileAsync(root, commit, files, cancellationToken);
-            if (changed != null)
+            string[] changed = await FindStagedFilesAsync(root, commit, files, cancellationToken);
+            if (changed.Length > 0)
             {
-                throw new GitException("LfsConvertUncommittedChanges", null, changed);
+                throw new GitException("LfsConvertUncommittedChanges", null, changed[0]);
             }
             throw new GitRemoteOperationException("LfsConvertFailed", (result.Output + result.Error).Trim());
         }
 
-        // Runs when the branch did not move to the new commits after all.
-        private async Task RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files)
+        // Runs when the branch did not move to the new commits after all, because of the given reason.
+        private async Task RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason)
         {
-            string changed = await FindStagedFileAsync(root, "HEAD", files, CancellationToken.None);
-            if (changed != null)
+            string[] changed = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
+            if (changed.Length > 0)
             {
-                // If this fails too, the new files stay staged and nothing is lost.
-                await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                GitCommandResult result = await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                if (result.ExitCode != 0)
+                {
+                    await ReportStagedFilesAsync(root, newCommit, files, reason, (result.Output + result.Error).Trim());
+                }
                 return;
             }
 
@@ -350,12 +353,30 @@ namespace Bough.Core.Git
             }
         }
 
-        // Returns a file of this work that is staged with other content than in the commit, or null.
-        private async Task<string> FindStagedFileAsync(string root, string commit, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        // Nothing is lost, but the user has to know about staged files that came from this work, and why the work stopped.
+        private async Task ReportStagedFilesAsync(string root, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason, string details)
+        {
+            string[] staged = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
+            // These have content that the user staged, so they must not be named as files to unstage.
+            string[] others = await FindStagedFilesAsync(root, newCommit, files, CancellationToken.None);
+            string[] left = staged.Except(others).ToArray();
+            if (left.Length == 0)
+            {
+                return;
+            }
+            if (reason is GitRemoteOperationException remoteReason)
+            {
+                details = remoteReason.Details + "\n\n" + details;
+            }
+            throw new GitRemoteOperationException("LfsStagedFilesLeft", details, reason, string.Join(", ", left));
+        }
+
+        // Returns the files of this work that are staged with other content than in the commit.
+        private async Task<string[]> FindStagedFilesAsync(string root, string commit, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
         {
             GitCommandResult staged = await _runner.RunAsync(root, ["diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "-z", commit], false, cancellationToken);
             HashSet<string> replaced = files.Select(file => file.Path).Append(AttributesFileName).ToHashSet(StringComparer.Ordinal);
-            return staged.Output.Split('\0').FirstOrDefault(replaced.Contains);
+            return staged.Output.Split('\0').Where(replaced.Contains).ToArray();
         }
 
         // Without the rules in the folder, the large files would look changed.

@@ -66,6 +66,14 @@ namespace Bough.App.Localization
             }
 
             object[] arguments = values.ToArray();
+            for (int index = 0; index < arguments.Length; index++)
+            {
+                // A message can name the earlier error that led to it.
+                if (arguments[index] is Exception error)
+                {
+                    arguments[index] = GetDisplayMessage(error);
+                }
+            }
             try
             {
                 return string.Format(CultureInfo.CurrentCulture, template, arguments);
