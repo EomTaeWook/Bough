@@ -552,7 +552,7 @@ namespace Bough.Core.Git
                     throw CreatePullSubmoduleCommandError("RemotePullSubmoduleReadFailed", registered);
                 }
 
-                Dictionary<string, string> registrations = new(StringComparer.Ordinal);
+                HashSet<string> registeredPaths = new(StringComparer.Ordinal);
                 foreach (string entry in registered.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
                 {
                     int separator = entry.IndexOf('\n');
@@ -560,8 +560,7 @@ namespace Bough.Core.Git
                     {
                         throw new GitException("ReferenceSubmoduleConfigInvalid", null, Array.Empty<object>());
                     }
-                    string path = entry[(separator + 1)..];
-                    if (registrations.TryAdd(path, entry) == false)
+                    if (registeredPaths.Add(entry[(separator + 1)..]) == false)
                     {
                         throw new GitException("ReferenceSubmoduleConfigInvalid", null, Array.Empty<object>());
                     }
@@ -569,7 +568,7 @@ namespace Bough.Core.Git
 
                 string index = await ReadPullSubmoduleCommandAsync(repository.RootPath, ["ls-files", "--stage", "-z"], cancellationToken);
                 HashSet<string> indexEntries = new(index.Split('\0', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
-                foreach (string path in registrations.Keys.Order(StringComparer.Ordinal))
+                foreach (string path in registeredPaths.Order(StringComparer.Ordinal))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     try
@@ -598,8 +597,7 @@ namespace Bough.Core.Git
                         }
                         previousLinks.TryGetValue(path, out string previousTarget);
                         string childOperation = string.IsNullOrWhiteSpace(operationName) ? path : operationName + " · " + path;
-                        string registration = registrations[path];
-                        GitPullSubmoduleResult result = await _operationQueue.EnqueueAsync(childRoot, childOperation, token => CheckoutPullSubmoduleAsync(repository, beforePull, parentHead, path, childRoot, registration, previousTarget, target, token), cancellationToken);
+                        GitPullSubmoduleResult result = await _operationQueue.EnqueueAsync(childRoot, childOperation, token => CheckoutPullSubmoduleAsync(repository, beforePull, parentHead, path, childRoot, previousTarget, target, token), cancellationToken);
                         results.Add(result);
                     }
                     catch (OperationCanceledException)
@@ -632,7 +630,7 @@ namespace Bough.Core.Git
             }
         }
 
-        private async Task<GitPullSubmoduleResult> CheckoutPullSubmoduleAsync(GitRepository repository, GitRemoteState beforePull, string parentHead, string path, string childRoot, string registration, string previousTarget, string target, CancellationToken cancellationToken)
+        private async Task<GitPullSubmoduleResult> CheckoutPullSubmoduleAsync(GitRepository repository, GitRemoteState beforePull, string parentHead, string path, string childRoot, string previousTarget, string target, CancellationToken cancellationToken)
         {
             await VerifyPullParentAsync(repository.RootPath, beforePull.BranchName, parentHead, cancellationToken);
             await VerifyPullGitlinkAsync(repository.RootPath, path, target, cancellationToken);
@@ -646,18 +644,6 @@ namespace Bough.Core.Git
             if (childHead == target)
             {
                 return new GitPullSubmoduleResult(path, GitPullSubmoduleOutcome.AlreadyCurrent);
-            }
-            bool previouslyRecorded = childHead == previousTarget;
-            if (previouslyRecorded == false)
-            {
-                if (childBranch.Length > 0)
-                {
-                    return SkipPullSubmodule(path, "RemotePullSubmoduleUncertain");
-                }
-                if (await HasRecordedPullGitlinkAsync(repository.RootPath, parentHead, path, registration, target, childHead, cancellationToken) == false)
-                {
-                    return SkipPullSubmodule(path, "RemotePullSubmoduleUncertain");
-                }
             }
 
             GitCommandResult localTarget = await _runner.RunWithoutRemoteAccessAsync(childRoot, ["--no-replace-objects", "cat-file", "-t", target], cancellationToken);
@@ -686,6 +672,11 @@ namespace Bough.Core.Git
                 if (fetch.ExitCode != 0)
                 {
                     string details = await SanitizeErrorAsync(new GitRepository(childRoot, string.Empty, string.Empty), remote, fetch, cancellationToken);
+                    // The server answers this when the parent was pushed without the submodule commit that it records.
+                    if (fetch.Error.Contains("not our ref " + target, StringComparison.Ordinal))
+                    {
+                        throw new GitRemoteOperationException("RemotePullSubmoduleNotPushed", details, target.Substring(0, 8), remote);
+                    }
                     throw new GitRemoteOperationException("RemotePullSubmoduleFetchFailed", details, fetch.ExitCode);
                 }
                 localTarget = await _runner.RunWithoutRemoteAccessAsync(childRoot, ["--no-replace-objects", "cat-file", "-t", target], cancellationToken);
@@ -698,12 +689,13 @@ namespace Bough.Core.Git
             {
                 return SkipPullSubmodule(path, "RemotePullSubmoduleCommitUnavailable");
             }
-            if (previouslyRecorded == false)
+            // The user may have chosen another commit than the parent recorded. Move away from it only if the target contains it.
+            if (childHead != previousTarget)
             {
                 GitCommandResult ancestor = await _runner.RunWithoutRemoteAccessAsync(childRoot, ["--no-replace-objects", "merge-base", "--is-ancestor", childHead, target], cancellationToken);
                 if (ancestor.ExitCode == 1)
                 {
-                    return SkipPullSubmodule(path, "RemotePullSubmoduleUncertain");
+                    return SkipPullSubmodule(path, "RemotePullSubmoduleNotContained", childHead.Substring(0, 8), target.Substring(0, 8));
                 }
                 if (ancestor.ExitCode != 0)
                 {
@@ -782,131 +774,6 @@ namespace Bough.Core.Git
         private static string GetStageZeroGitlinkEntry(string path, string target)
         {
             return "160000 " + target + " 0\t" + path;
-        }
-
-        private async Task<bool> HasRecordedPullGitlinkAsync(string root, string parentHead, string path, string registration, string target, string childHead, CancellationToken cancellationToken)
-        {
-            string history = await ReadPullSubmoduleCommandAsync(root, ["--no-replace-objects", "log", "--first-parent", "--full-history", "--topo-order", "--diff-merges=first-parent", "--root", "--no-follow", "--no-color", "--no-decorate", "--no-notes", "--no-show-signature", "--no-relative", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "--format=%x00commit:%H%x00", "--raw", "-z", "--no-abbrev", "--no-renames", parentHead, "--", ":(literal)" + path, ":(literal).gitmodules"], cancellationToken);
-            string[] records = history.Split('\0');
-            string expectedTarget = target;
-            bool foundChildHead = false;
-            for (int recordIndex = 0; recordIndex < records.Length; recordIndex++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                string metadata = records[recordIndex].Trim('\r', '\n');
-                if (metadata.Length == 0)
-                {
-                    continue;
-                }
-                if (metadata.StartsWith("commit:", StringComparison.Ordinal))
-                {
-                    // Finish checking the registration change in the same commit before accepting its older gitlink.
-                    if (foundChildHead)
-                    {
-                        return true;
-                    }
-                    continue;
-                }
-
-                recordIndex++;
-                if (recordIndex == records.Length)
-                {
-                    return false;
-                }
-                string changedPath = records[recordIndex];
-                string[] fields = metadata.Split(' ');
-                if (fields.Length != 5)
-                {
-                    return false;
-                }
-                if (fields[4] != "M")
-                {
-                    return false;
-                }
-                string previousObjectId = fields[2];
-                if (previousObjectId.Length != target.Length)
-                {
-                    return false;
-                }
-                if (Regex.IsMatch(previousObjectId, @"\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z") == false)
-                {
-                    return false;
-                }
-
-                if (changedPath == ".gitmodules")
-                {
-                    if (fields[0] is not (":100644" or ":100755"))
-                    {
-                        return false;
-                    }
-                    if (fields[1] is not ("100644" or "100755"))
-                    {
-                        return false;
-                    }
-                    if (await HasPullSubmoduleRegistrationAsync(root, previousObjectId, path, registration, cancellationToken) == false)
-                    {
-                        return false;
-                    }
-                    continue;
-                }
-                if (changedPath != path)
-                {
-                    return false;
-                }
-                if (fields[0] != ":160000")
-                {
-                    return false;
-                }
-                if (fields[1] != "160000")
-                {
-                    return false;
-                }
-                if (fields[3] != expectedTarget)
-                {
-                    return false;
-                }
-                expectedTarget = previousObjectId;
-                foundChildHead = previousObjectId == childHead;
-            }
-            return foundChildHead;
-        }
-
-        private async Task<bool> HasPullSubmoduleRegistrationAsync(string root, string blob, string path, string registration, CancellationToken cancellationToken)
-        {
-            GitCommandResult registered = await _runner.RunWithoutRemoteAccessAsync(root, ["--no-replace-objects", "config", "--no-includes", "--null", "--blob", blob, "--get-regexp", "^submodule\\..*\\.path$"], cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (registered.ExitCode == 1)
-            {
-                return false;
-            }
-            if (registered.ExitCode != 0)
-            {
-                throw CreatePullSubmoduleCommandError("RemotePullSubmoduleReadFailed", registered);
-            }
-
-            bool found = false;
-            foreach (string entry in registered.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries))
-            {
-                int separator = entry.IndexOf('\n');
-                if (separator < 0)
-                {
-                    throw new GitException("ReferenceSubmoduleConfigInvalid", null, Array.Empty<object>());
-                }
-                if (entry[(separator + 1)..] != path)
-                {
-                    continue;
-                }
-                if (found)
-                {
-                    return false;
-                }
-                if (entry != registration)
-                {
-                    return false;
-                }
-                found = true;
-            }
-            return found;
         }
 
         private async Task<Dictionary<string, string>> ReadPullGitlinksAsync(string root, string commit, CancellationToken cancellationToken)
@@ -1166,9 +1033,9 @@ namespace Bough.Core.Git
             return new GitException("RemotePullSubmoduleUnexpected", exception, Array.Empty<object>());
         }
 
-        private static GitPullSubmoduleResult SkipPullSubmodule(string path, string reason)
+        private static GitPullSubmoduleResult SkipPullSubmodule(string path, string reason, params object[] arguments)
         {
-            return new GitPullSubmoduleResult(path, GitPullSubmoduleOutcome.Skipped, new GitException(reason, null, Array.Empty<object>()));
+            return new GitPullSubmoduleResult(path, GitPullSubmoduleOutcome.Skipped, new GitException(reason, null, arguments));
         }
 
         private static bool IsTrackedLocalChangesOverwrite(string diagnostic)
