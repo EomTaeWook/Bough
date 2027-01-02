@@ -1277,8 +1277,20 @@ namespace Bough.Core.Git
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
             string remote = ResolveRemote(current, target.RemoteName);
             await VerifyPushAddressesAsync(repository, remote, target, cancellationToken);
-            await _lfsService.ConvertUnsentFilesAsync(repository.RootPath, current.HeadHash, remote, files, cancellationToken);
-            return await GetStateAsync(repository, cancellationToken);
+            string convertedHash = await _lfsService.ConvertUnsentFilesAsync(repository.RootPath, current.HeadHash, remote, files, cancellationToken);
+
+            // Another program can commit or switch the branch in the meantime. Nobody confirmed those commits for this push.
+            GitRemoteState converted = await GetStateAsync(repository, cancellationToken);
+            bool isSameBranch = converted.BranchName == current.BranchName && converted.UpstreamName == current.UpstreamName;
+            if (isSameBranch == false)
+            {
+                throw new GitException("LfsConvertBranchChanged", null, Array.Empty<object>());
+            }
+            if (converted.HeadHash != convertedHash)
+            {
+                throw new GitException("LfsConvertBranchChanged", null, Array.Empty<object>());
+            }
+            return converted;
         }
 
         // submodulePush is needed when the target was read with the submodules.

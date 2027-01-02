@@ -16,12 +16,11 @@ namespace Bough.Core.Git
         // GitHub stops a push when a file in it is larger than 100 MiB.
         private const long _gitHubFileLimit = 100 * 1024 * 1024;
         private const string _gitHubAddressPattern = @"^(?:[a-z+]+://)?(?:[^@/\s]+@)?(?:ssh\.)?github\.com(?::\d+)?[:/]";
-        private const int _trackBatchSize = 100;
+        private const int _fileBatchSize = 100;
         private static readonly string[] _versionArguments = new string[] { "lfs", "version" };
         private static readonly string[] _filterArguments = new string[] { "config", "--get", "filter.lfs.clean" };
         private static readonly string[] _updateHooksArguments = new string[] { "lfs", "update" };
         private static readonly string[] _installArguments = new string[] { "lfs", "install", "--local" };
-        private static readonly string[] _restoreFilesArguments = new string[] { "lfs", "checkout" };
         private static readonly string[] _filterAttributeArguments = new string[] { "check-attr", "-z", "--stdin", "filter" };
         private static readonly string[] _trackedChangesArguments = new string[] { "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=dirty" };
         private static readonly string[] _trackedAttributesArguments = new string[] { "ls-files", "-z", "--", AttributesFileName };
@@ -100,7 +99,8 @@ namespace Bough.Core.Git
         }
 
         // Makes the unsent commits of the current branch again with the files in Git LFS. Their hashes change.
-        public async Task ConvertUnsentFilesAsync(string root, string commit, string remote, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        // Returns the commit that replaces the given one. Empty when Git LFS worked on other commits, because the branch changed just before.
+        public async Task<string> ConvertUnsentFilesAsync(string root, string commit, string remote, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
         {
             // Git LFS replaces the files in the working folder after it made the commits.
             GitCommandResult changes = await _runner.RunAsync(root, _trackedChangesArguments, false, cancellationToken);
@@ -126,24 +126,110 @@ namespace Bough.Core.Git
             }
 
             await PrepareRepositoryAsync(root, cancellationToken);
+            // The message of this check names commands that need the step above.
+            await VerifyOnlyTheseFilesMatchAsync(root, commit, files, cancellationToken);
             foreach (GitLargeFileCandidate file in files)
             {
                 VerifyReplaceable(root, file.Path);
             }
-            // These characters have a meaning in the list of paths. A question mark stands for any one character.
-            string paths = string.Join(',', files.Select(file => "/" + Regex.Replace(file.Path, @"[,*\[\]\\]", "?")));
             cancellationToken.ThrowIfCancellationRequested();
-            // A stop after the new commits are in place would leave wrong files in the working folder, so these two steps always end.
-            GitCommandResult result = await _runner.RunAsync(root, ["-c", "submodule.recurse=false", "lfs", "migrate", "import", "--yes", "--skip-fetch", "--include=" + paths], true, CancellationToken.None);
-            if (result.ExitCode != 0)
+            string commitMap = Path.Combine(Path.GetTempPath(), "bough-lfs-" + Guid.NewGuid().ToString("N"));
+            try
             {
-                throw new GitRemoteOperationException("LfsConvertFailed", (result.Output + result.Error).Trim());
+                // A stop after the new commits are in place would leave wrong files in the working folder, so these two steps always end.
+                string paths = string.Join(',', files.Select(file => "/" + CreateListPattern(file.Path)));
+                GitCommandResult result = await _runner.RunAsync(root, ["-c", "submodule.recurse=false", "lfs", "migrate", "import", "--yes", "--skip-fetch", "--object-map=" + commitMap, "--include=" + paths], true, CancellationToken.None);
+                if (result.ExitCode != 0)
+                {
+                    throw new GitRemoteOperationException("LfsConvertFailed", (result.Output + result.Error).Trim());
+                }
+                await RestoreFilesAsync(root, files);
+                return FindNewCommit(commitMap, commit);
             }
-            // The step above leaves small text files in place of the real ones.
-            result = await _runner.RunAsync(root, _restoreFilesArguments, true, CancellationToken.None);
-            if (result.ExitCode != 0)
+            finally
             {
-                throw new GitRemoteOperationException("LfsRestoreFailed", (result.Output + result.Error).Trim());
+                DeleteCommitMap(commitMap);
+            }
+        }
+
+        // The step before leaves small text files in place of the real ones. Other files can be small on purpose, so they stay as they are.
+        private async Task RestoreFilesAsync(string root, IReadOnlyList<GitLargeFileCandidate> files)
+        {
+            foreach (GitLargeFileCandidate[] batch in files.Chunk(_fileBatchSize))
+            {
+                // Without the slash, files with the same name in other folders would match too.
+                GitCommandResult result = await _runner.RunAsync(root, ["lfs", "checkout", "--", .. batch.Select(file => "/" + CreatePattern(file.Path))], true, CancellationToken.None);
+                if (result.ExitCode != 0)
+                {
+                    throw new GitRemoteOperationException("LfsRestoreFailed", (result.Output + result.Error).Trim());
+                }
+            }
+        }
+
+        // Each row has the hash of a commit before and after.
+        private static string FindNewCommit(string commitMap, string commit)
+        {
+            if (File.Exists(commitMap) == false)
+            {
+                return string.Empty;
+            }
+            foreach (string row in File.ReadLines(commitMap))
+            {
+                string[] hashes = row.Split(',', StringSplitOptions.TrimEntries);
+                if (hashes[0] == commit)
+                {
+                    return hashes[^1];
+                }
+            }
+            return string.Empty;
+        }
+
+        private static void DeleteCommitMap(string commitMap)
+        {
+            try
+            {
+                File.Delete(commitMap);
+            }
+            catch (IOException)
+            {
+                // The commits are already new, so a small file left in the temporary folder must not stop the push.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // The same as above.
+            }
+        }
+
+        // Brackets make these characters stand for themselves. A backslash cannot be written that way, so any one character stands for it.
+        private static string CreatePattern(string path)
+        {
+            return Regex.Replace(path, @"[*?\[]", "[$0]").Replace('\\', '?');
+        }
+
+        // A comma separates the paths in a list, so any one character stands for it as well.
+        private static string CreateListPattern(string path)
+        {
+            return CreatePattern(path).Replace(',', '?');
+        }
+
+        // Stops when a path that cannot be written exactly also matches another file in these commits, because that file would move too.
+        private async Task VerifyOnlyTheseFilesMatchAsync(string root, string commit, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        {
+            string[] patterns = files.Where(file => file.Path.IndexOfAny([',', '\\']) >= 0).Select(file => ":(glob,icase)" + CreateListPattern(file.Path)).ToArray();
+            if (patterns.Length == 0)
+            {
+                return;
+            }
+
+            // Git LFS reads all files of each commit, not only the files that the commit changed.
+            GitCommandResult present = await _runner.RunAsync(root, ["ls-files", "-z", "--", .. patterns], false, cancellationToken);
+            GitCommandResult changed = await _runner.RunAsync(root, ["-c", "log.showRoot=true", "log", "-m", "--no-renames", "--name-only", "-z", "--format=", commit, "--not", "--remotes", "--", .. patterns], false, cancellationToken);
+            HashSet<string> others = (present.Output + changed.Output).Split('\0').Select(path => path.TrimStart('\n')).ToHashSet(StringComparer.Ordinal);
+            others.Remove(string.Empty);
+            others.ExceptWith(files.Select(file => file.Path));
+            if (others.Count > 0)
+            {
+                throw new GitException("LfsConvertOtherFilesMatch", null, string.Join(", ", others));
             }
         }
 
@@ -173,7 +259,7 @@ namespace Bough.Core.Git
         public async Task TrackFilesAsync(string root, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
         {
             await PrepareRepositoryAsync(root, cancellationToken);
-            foreach (GitLargeFileCandidate[] batch in files.Chunk(_trackBatchSize))
+            foreach (GitLargeFileCandidate[] batch in files.Chunk(_fileBatchSize))
             {
                 // Without the slash, the rule would also apply to files with the same name in other folders.
                 await _runner.RunAsync(root, ["lfs", "track", "--filename", "--", .. batch.Select(file => "/" + file.Path)], false, cancellationToken);
