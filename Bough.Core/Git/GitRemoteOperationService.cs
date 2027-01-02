@@ -1277,7 +1277,7 @@ namespace Bough.Core.Git
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
             string remote = ResolveRemote(current, target.RemoteName);
             await VerifyPushAddressesAsync(repository, remote, target, cancellationToken);
-            string convertedHash = await _lfsService.ConvertUnsentFilesAsync(repository.RootPath, current.HeadHash, remote, files, cancellationToken);
+            string convertedHash = await _lfsService.ConvertUnsentFilesAsync(repository.RootPath, current.BranchName, current.HeadHash, remote, files, cancellationToken);
 
             // Another program can commit or switch the branch in the meantime. Nobody confirmed those commits for this push.
             GitRemoteState converted = await GetStateAsync(repository, cancellationToken);
@@ -1306,15 +1306,12 @@ namespace Bough.Core.Git
             {
                 throw new GitException("RemotePushNoCommit", null, Array.Empty<object>());
             }
-            string source = $"refs/heads/{current.BranchName}";
             if (expectedCommitHash != null)
             {
                 if (current.HeadHash != expectedCommitHash)
                 {
                     throw new GitException("PushAfterCommitHeadChanged", null, Array.Empty<object>());
                 }
-                // Name the checked commit so a branch that moves before git reads it cannot send anything newer.
-                source = expectedCommitHash;
             }
 
             bool firstPush = current.HasUpstream == false;
@@ -1343,15 +1340,10 @@ namespace Bough.Core.Git
                 }
             }
 
-            string refspec = $"{source}:refs/heads/{branch}";
+            // Name the checked commit so a branch that moves before git reads it cannot send anything newer.
+            string refspec = $"{current.HeadHash}:refs/heads/{branch}";
             // Tags have their own push, and the user chose whether submodules are sent. Git settings must not add either of them.
-            List<string> arguments = ["push", "--no-follow-tags", "--recurse-submodules=no"];
-            if (firstPush == true)
-            {
-                arguments.Add("--set-upstream");
-            }
-            arguments.Add(remote);
-            arguments.Add(refspec);
+            string[] arguments = ["push", "--no-follow-tags", "--recurse-submodules=no", remote, refspec];
             // Earlier work can run before this push. This is the last step before it, so that the commits do not go to another server.
             await VerifyPushAddressesAsync(repository, remote, target, cancellationToken);
             GitCommandResult result = await _runner.RunAsync(repository.RootPath, arguments, true, cancellationToken);
@@ -1359,7 +1351,25 @@ namespace Bough.Core.Git
             {
                 throw await CreateCommandFailureAsync("RemotePushFailed", repository, remote, branch, result, cancellationToken);
             }
+            if (firstPush == true)
+            {
+                await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
+            }
             return true;
+        }
+
+        // Git links the upstream with a push only when the push names the branch and not a commit.
+        // The commits have arrived, so a failure here is not a failed push. Without an upstream, the next push asks for the target again.
+        private async Task SetUpstreamAsync(string root, string localBranch, string remote, string branch)
+        {
+            GitCommandResult result = await _runner.RunAsync(root, ["branch", "--quiet", $"--set-upstream-to=refs/remotes/{remote}/{branch}", localBranch], true, CancellationToken.None);
+            if (result.ExitCode == 0)
+            {
+                return;
+            }
+            // A clone of one branch does not follow the other branches of the remote, so there is nothing to name above.
+            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.remote", remote], true, CancellationToken.None);
+            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.merge", $"refs/heads/{branch}"], true, CancellationToken.None);
         }
 
         private async Task VerifyPushAddressesAsync(GitRepository repository, string remote, GitPushTarget target, CancellationToken cancellationToken)
