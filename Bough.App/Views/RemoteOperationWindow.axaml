@@ -10,8 +10,9 @@
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16">
     <TextBlock x:Name="OperationNameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
                Foreground="{DynamicResource BoughBrushText}" />
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="12">
+    <!-- The scroll bar stays in the margin of the window, so that it does not cover the text. -->
+    <ScrollViewer Grid.Row="1" Margin="0,0,-16,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="0,0,16,0">
         <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,12">
           <StackPanel Spacing="8">
             <SelectableTextBlock x:Name="TargetText" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushText}" />
@@ -38,9 +39,15 @@
         <Expander x:Name="DetailsExpander" IsExpanded="False" IsVisible="{Binding HasOperationDiagnostic}" HorizontalAlignment="Stretch">
           <TextBox Text="{Binding OperationDetailsText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
                    FontFamily="Cascadia Mono, Menlo, monospace" FontSize="14"
-                   TextWrapping="Wrap" MaxHeight="140" Background="{DynamicResource BoughBrushInset}" Padding="12"
+                   TextWrapping="Wrap" MaxHeight="140" Background="{DynamicResource BoughBrushInset}" Padding="12,12,0,12"
                    ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                   Foreground="{DynamicResource BoughBrushText}" />
+                   Foreground="{DynamicResource BoughBrushText}">
+            <TextBox.Styles>
+              <Style Selector="TextBox /template/ TextPresenter">
+                <Setter Property="Margin" Value="0,0,12,0" />
+              </Style>
+            </TextBox.Styles>
+          </TextBox>
         </Expander>
       </StackPanel>
     </ScrollViewer>

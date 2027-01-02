@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -405,7 +406,8 @@ namespace Bough.App.Presenters
             {
                 submodulePush = new GitSubmodulePush(_strings.GetString("RemotePushAction"), new Progress<string>(path => ShowSubmodulePush(request, path)));
             }
-            return await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
+            bool needsParentCommit = false;
+            bool succeeded = await RunAsync(_strings.Format("RemotePushingTo", remote, branch), async (repository, state, token) =>
             {
                 IReadOnlyList<GitLargeFileCandidate> rejectedFiles = await Task.Run(() => _service.FindRejectedPushFilesAsync(repository, state, target, token), token);
                 string rejectedPaths = string.Join(", ", rejectedFiles.Select(file => file.Path));
@@ -464,12 +466,25 @@ namespace Bough.App.Presenters
                 {
                     completion = new LocalizedText("RemotePushCompletedWithLfs", completion, rejectedPaths);
                 }
+                IReadOnlyList<LocalizedText> detailLines = null;
                 if (result.UpstreamError != null)
                 {
-                    return new OperationExecutionResult(new LocalizedText("RemotePushCompletedWithoutUpstream", completion), RemoteOperationOutcome.Succeeded, detailLines: [new LocalizedText(result.UpstreamError)]);
+                    completion = new LocalizedText("RemotePushCompletedWithoutUpstream", completion);
+                    detailLines = [new LocalizedText(result.UpstreamError)];
                 }
-                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded);
+                if (result.UnsentParentLink != null)
+                {
+                    needsParentCommit = true;
+                    completion = new LocalizedText("RemotePushCompletedWithUnsentParent", completion, Path.GetFileName(result.UnsentParentLink.ParentRootPath), result.UnsentParentLink.CommitHash.Substring(0, 8));
+                }
+                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded, detailLines: detailLines);
             }, cancellationToken);
+            if (needsParentCommit == true)
+            {
+                // The window of a push after a commit closes by itself on success, and the user has to read this.
+                return false;
+            }
+            return succeeded;
         }
 
         // The submodules that were sent stay on their remotes, so the message has to name them.

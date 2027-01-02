@@ -164,7 +164,11 @@ namespace Bough.Core.Git
                 }
                 catch (Exception exception)
                 {
-                    await RestoreStagedFilesAsync(root, commit, newCommit, files, exception);
+                    GitException stagedFilesError = await RestoreStagedFilesAsync(root, commit, newCommit, files, exception);
+                    if (stagedFilesError != null)
+                    {
+                        throw stagedFilesError;
+                    }
                     throw;
                 }
                 await WriteAttributesFileAsync(root);
@@ -331,30 +335,50 @@ namespace Bough.Core.Git
         }
 
         // Runs when the branch did not move to the new commits after all, because of the given reason.
-        private async Task RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason)
+        // Returns an error with that reason when the user has to look after staged files, and null otherwise.
+        private async Task<GitException> RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason)
         {
-            string[] changed = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
-            if (changed.Length > 0)
+            string details = string.Empty;
+            if (reason is GitRemoteOperationException remoteReason)
             {
-                GitCommandResult result = await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
-                if (result.ExitCode != 0)
-                {
-                    await ReportStagedFilesAsync(root, newCommit, files, reason, (result.Output + result.Error).Trim());
-                }
-                return;
+                details = remoteReason.Details;
             }
-
-            // Another program committed the new files just now. The old ones would look like staged changes back to them.
-            // The folder gets the rules of that commit, unless the user wrote other ones.
-            GitCommandResult rules = await _runner.RunQueryAsync(root, ["diff", "--quiet", "--no-ext-diff", commit, "--", AttributesFileName], CancellationToken.None);
-            if (rules.ExitCode == 0)
+            try
             {
-                await WriteAttributesFileAsync(root);
+                string[] changed = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
+                if (changed.Length > 0)
+                {
+                    GitCommandResult result = await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                    if (result.ExitCode == 0)
+                    {
+                        return null;
+                    }
+                    details = (details + "\n\n" + result.Output + result.Error).Trim();
+                    return await DescribeStagedFilesAsync(root, newCommit, files, reason, details);
+                }
+
+                // Another program committed the new files just now. The old ones would look like staged changes back to them.
+                // The folder gets the rules of that commit, unless the user wrote other ones.
+                GitCommandResult rules = await _runner.RunQueryAsync(root, ["diff", "--quiet", "--no-ext-diff", commit, "--", AttributesFileName], CancellationToken.None);
+                if (rules.ExitCode == 0)
+                {
+                    await WriteAttributesFileAsync(root);
+                }
+                return null;
+            }
+            catch (GitException exception) when (exception.ErrorCode == "LfsAttributesWriteFailed")
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                // Without an answer from Git, no file can be named. The first error must not get lost because of this one.
+                return new GitRemoteOperationException("LfsStagedFilesUnknown", details, reason, exception);
             }
         }
 
         // Nothing is lost, but the user has to know about staged files that came from this work, and why the work stopped.
-        private async Task ReportStagedFilesAsync(string root, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason, string details)
+        private async Task<GitException> DescribeStagedFilesAsync(string root, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, Exception reason, string details)
         {
             string[] staged = await FindStagedFilesAsync(root, "HEAD", files, CancellationToken.None);
             // These have content that the user staged, so they must not be named as files to unstage.
@@ -362,13 +386,29 @@ namespace Bough.Core.Git
             string[] left = staged.Except(others).ToArray();
             if (left.Length == 0)
             {
-                return;
+                return null;
             }
-            if (reason is GitRemoteOperationException remoteReason)
+
+            GitRemoteOperationException error = new("LfsStagedFilesLeft", details, reason, string.Join('\n', left));
+            string[] pointers = await FindStagedPointersAsync(root, staged.Intersect(others).ToArray());
+            if (pointers.Length == 0)
             {
-                details = remoteReason.Details + "\n\n" + details;
+                return error;
             }
-            throw new GitRemoteOperationException("LfsStagedFilesLeft", details, reason, string.Join(", ", left));
+            return new GitRemoteOperationException("LfsStagedPointersLeft", details, error, string.Join('\n', pointers));
+        }
+
+        // The new rules were staged already, so Git made pointers of large files that the user staged after them.
+        private async Task<string[]> FindStagedPointersAsync(string root, string[] paths)
+        {
+            if (paths.Length == 0)
+            {
+                return [];
+            }
+            List<string> arguments = ["grep", "--cached", "--no-recurse-submodules", "-l", "-z", "-F", "-e", "version https://git-lfs.github.com/spec/v1", "--"];
+            arguments.AddRange(paths.Select(path => ":(top,literal)" + path));
+            GitCommandResult result = await _runner.RunQueryAsync(root, arguments, CancellationToken.None);
+            return result.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
         }
 
         // Returns the files of this work that are staged with other content than in the commit.

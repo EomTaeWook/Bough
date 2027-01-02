@@ -1218,9 +1218,10 @@ namespace Bough.Core.Git
             {
                 throw await CreateCommandFailureAsync("RemotePushFailed", repository, remote, branch, result, cancellationToken);
             }
+            GitUnsentParentLink unsentParentLink = await FindUnsentParentLinkAsync(repository.RootPath, current.HeadHash);
             if (firstPush == false)
             {
-                return new GitPushResult(true);
+                return new GitPushResult(true, null, unsentParentLink);
             }
 
             try
@@ -1230,9 +1231,36 @@ namespace Bough.Core.Git
             catch (Exception exception)
             {
                 // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
-                return new GitPushResult(true, exception);
+                return new GitPushResult(true, exception, unsentParentLink);
             }
-            return new GitPushResult(true);
+            return new GitPushResult(true, null, unsentParentLink);
+        }
+
+        // A server can refuse a submodule commit after its parent was sent. When Git LFS then replaces that commit, the parent still names the old one.
+        // Returns null when this is not a submodule or its parent uses a commit that was sent.
+        private async Task<GitUnsentParentLink> FindUnsentParentLinkAsync(string root, string sentCommit)
+        {
+            try
+            {
+                string parentRoot = (await ReadPullSubmoduleCommandAsync(root, ["rev-parse", "--show-superproject-working-tree"], CancellationToken.None)).TrimEnd('\r', '\n');
+                if (parentRoot.Length == 0)
+                {
+                    return null;
+                }
+                string path = Path.GetRelativePath(parentRoot, root).Replace(Path.DirectorySeparatorChar, '/');
+                string recordedCommit = (await ReadPullSubmoduleCommandAsync(parentRoot, ["rev-parse", "--verify", "HEAD:" + path], CancellationToken.None)).Trim();
+                string unsent = await ReadPullSubmoduleCommandAsync(root, ["rev-list", "--max-count=1", recordedCommit, "--not", sentCommit, "--remotes"], CancellationToken.None);
+                if (unsent.Length == 0)
+                {
+                    return null;
+                }
+                return new GitUnsentParentLink(parentRoot, recordedCommit);
+            }
+            catch (Exception)
+            {
+                // The commits have arrived. A parent that cannot be read, or that has no commit with this submodule yet, does not change that.
+                return null;
+            }
         }
 
         // Git links the upstream with a push only when the push names the branch and not a commit.
