@@ -1,5 +1,25 @@
 # 릴리스
 
+## v1.0.40 정식 릴리스 게시 완료
+
+- 게시일 2027-01-02 (KST)
+- 태그 및 배포 소스 `375f71970ba21be66ccf7cb98f9e982e337ca9ee`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.40)
+- [Bough-v1.0.40-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.40/Bough-v1.0.40-win-x64.exe) · 104770613바이트 · GitHub digest `sha256:464cdd5ed8bcdbdbaa75c1844524b42ef2e266279f78f6fe1407d3a3e2356993`
+- [Bough-v1.0.40-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.40/Bough-v1.0.40-osx-arm64.app.zip) · 44940886바이트 · GitHub digest `sha256:399e4f74e41250b104d6cb404c967fd5b06517478fa20bfc0a55cb489b6f9a0d`
+- [Bough-v1.0.40-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.40/Bough-v1.0.40-osx-x64.app.zip) · 46959894바이트 · GitHub digest `sha256:2229523be097fae0d96e42d574bbf35fa2842096b22f00ca7286a0df21cc5d6a`
+
+서브모듈까지 Pull할 때 서브모듈의 현재 커밋이 지정 커밋에 들어 있으면 그 커밋으로 옮긴다. 지정 커밋을 서브모듈의 원격에서 받을 수 없거나 옮길 수 없으면 커밋과 이유, 다음에 할 일을 알린다.
+
+**현재 저장소만** Push했는데 지정한 서브모듈 커밋이 서브모듈의 원격에 없으면 막지 않고 결과에 알린다. 서브모듈을 열어 Push한 뒤 상위 저장소가 원격에 없는 커밋을 지정하고 있을 때도 알린다. 서브모듈에 원격이 여럿이면 `.gitmodules`에 적힌 주소의 원격을 기준으로 한다.
+
+**Git LFS로 바꾸고 Push**가 멈추고 스테이징도 되돌리지 못했을 때, 그사이 직접 스테이징해 LFS 포인터로 들어간 파일과 정리 방법을 알린다. 스테이징한 뒤 다시 고친 파일은 처음 스테이징한 내용이 있는 위치를 함께 보여 준다. 원격 작업 창의 스크롤 막대는 글을 가리지 않는다.
+
+커밋이 원격에 있는지는 마지막으로 Fetch한 상태로 판단한다. 읽을 수 없는 서브모듈이 있으면 **현재 저장소만** Push할 때의 안내를 생략한다. 경로에 쉼표가 있으면 LFS 규칙에 `?`로 적히고, 바꾸기가 끝날 무렵 다른 프로그램이 저장한 `.gitattributes` 수정은 사라질 수 있다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, GitHub로 보내는 실제 Push와 Git LFS 전송, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.39 정식 릴리스 게시 완료
 
 - 게시일 2027-01-02 (KST)
