@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.37 정식 릴리스 게시 완료
+
+- 게시일 2027-01-02 (KST)
+- 태그 및 배포 소스 `21dcee125245f8d7a27fd54a423b2532c98a8de0`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.37)
+- [Bough-v1.0.37-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.37/Bough-v1.0.37-win-x64.exe) · 104737845바이트 · GitHub digest `sha256:789855441f708d5f99079ee488ea40a87e74cf57550ad6912a43ae675d276f46`
+- [Bough-v1.0.37-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.37/Bough-v1.0.37-osx-arm64.app.zip) · 44927805바이트 · GitHub digest `sha256:303cd047c1a31028763eeee6a596fdc81b18ac99e70915be80a20a9c0f180ab7`
+- [Bough-v1.0.37-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.37/Bough-v1.0.37-osx-x64.app.zip) · 46938097바이트 · GitHub digest `sha256:c7b738e2a12422a78325072fc4a9861134c1685b68185c702a961e4c7980c5c5`
+
+v1.0.36의 **Git LFS로 바꾸고 Push**는 바꾸는 동안 다른 프로그램이 그 큰 파일을 스테이징하면 스테이징을 풀어, 스테이징한 내용을 잃을 수 있었다. 이제 브랜치를 옮기기 전에 스테이징 정보를 비교하면서 바꾸고, 다르게 스테이징된 파일이 있거나 인덱스가 오래 잠겨 있으면 커밋을 바꾸지 않고 멈춘다. 첫 Push 뒤 upstream을 연결하지 못하면 Push 성공과 함께 그 사실과 이유를 알린다. 큰 파일 확인 창과 원격 작업 창의 배치를 정리했다.
+
+경로에 쉼표가 있으면 LFS 규칙에 `?`로 적히고, 바꾸기가 끝날 무렵 다른 프로그램이 저장한 `.gitattributes` 수정은 사라질 수 있다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, GitHub로 보내는 실제 Push와 Git LFS 전송, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.36 정식 릴리스 게시 완료
 
 - 게시일 2027-01-02 (KST)
