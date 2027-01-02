@@ -1356,30 +1356,29 @@ namespace Bough.Core.Git
                 return new GitPushResult(true);
             }
 
-            GitCommandResult upstream = await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
-            if (upstream.ExitCode == 0)
+            try
             {
-                return new GitPushResult(true);
+                await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
             }
-            // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
-            return new GitPushResult(true, await SanitizeErrorAsync(repository, remote, upstream, CancellationToken.None));
+            catch (Exception exception)
+            {
+                // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
+                return new GitPushResult(true, exception);
+            }
+            return new GitPushResult(true);
         }
 
         // Git links the upstream with a push only when the push names the branch and not a commit.
-        private async Task<GitCommandResult> SetUpstreamAsync(string root, string localBranch, string remote, string branch)
+        private async Task SetUpstreamAsync(string root, string localBranch, string remote, string branch)
         {
             GitCommandResult result = await _runner.RunAsync(root, ["branch", "--quiet", $"--set-upstream-to=refs/remotes/{remote}/{branch}", localBranch], true, CancellationToken.None);
             if (result.ExitCode == 0)
             {
-                return result;
+                return;
             }
             // A clone of one branch does not follow the other branches of the remote, so there is nothing to name above.
-            result = await _runner.RunAsync(root, ["config", $"branch.{localBranch}.remote", remote], true, CancellationToken.None);
-            if (result.ExitCode != 0)
-            {
-                return result;
-            }
-            return await _runner.RunAsync(root, ["config", $"branch.{localBranch}.merge", $"refs/heads/{branch}"], true, CancellationToken.None);
+            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.remote", remote], false, CancellationToken.None);
+            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.merge", $"refs/heads/{branch}"], false, CancellationToken.None);
         }
 
         private async Task VerifyPushAddressesAsync(GitRepository repository, string remote, GitPushTarget target, CancellationToken cancellationToken)

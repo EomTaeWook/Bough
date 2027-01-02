@@ -466,9 +466,9 @@ namespace Bough.App.Presenters
                 }
                 if (result.UpstreamError != null)
                 {
-                    completion = new LocalizedText("RemotePushCompletedWithoutUpstream", completion);
+                    return new OperationExecutionResult(new LocalizedText("RemotePushCompletedWithoutUpstream", completion), RemoteOperationOutcome.Succeeded, detailLines: [new LocalizedText(result.UpstreamError)]);
                 }
-                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded, result.UpstreamError ?? string.Empty);
+                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded);
             }, cancellationToken);
         }
 

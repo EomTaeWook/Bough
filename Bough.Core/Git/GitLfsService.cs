@@ -164,8 +164,7 @@ namespace Bough.Core.Git
                 }
                 catch
                 {
-                    // The branch is still on the old files. If this fails too, the new ones stay staged and nothing is lost.
-                    await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                    await RestoreStagedFilesAsync(root, commit, newCommit, files);
                     throw;
                 }
                 await WriteAttributesFileAsync(root);
@@ -323,9 +322,7 @@ namespace Bough.Core.Git
             }
 
             await VerifyUnchangedAsync(root, branchReference, commit, cancellationToken);
-            GitCommandResult staged = await _runner.RunAsync(root, ["diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "-z", commit], false, cancellationToken);
-            HashSet<string> replaced = files.Select(file => file.Path).Append(AttributesFileName).ToHashSet(StringComparer.Ordinal);
-            string changed = staged.Output.Split('\0').FirstOrDefault(replaced.Contains);
+            string changed = await FindStagedFileAsync(root, commit, files, cancellationToken);
             if (changed != null)
             {
                 throw new GitException("LfsConvertUncommittedChanges", null, changed);
@@ -333,9 +330,44 @@ namespace Bough.Core.Git
             throw new GitRemoteOperationException("LfsConvertFailed", (result.Output + result.Error).Trim());
         }
 
+        // Runs when the branch did not move to the new commits after all.
+        private async Task RestoreStagedFilesAsync(string root, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files)
+        {
+            string changed = await FindStagedFileAsync(root, "HEAD", files, CancellationToken.None);
+            if (changed != null)
+            {
+                // If this fails too, the new files stay staged and nothing is lost.
+                await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                return;
+            }
+
+            // Another program committed the new files just now. The old ones would look like staged changes back to them.
+            // The folder gets the rules of that commit, unless the user wrote other ones.
+            GitCommandResult rules = await _runner.RunQueryAsync(root, ["diff", "--quiet", "--no-ext-diff", commit, "--", AttributesFileName], CancellationToken.None);
+            if (rules.ExitCode == 0)
+            {
+                await WriteAttributesFileAsync(root);
+            }
+        }
+
+        // Returns a file of this work that is staged with other content than in the commit, or null.
+        private async Task<string> FindStagedFileAsync(string root, string commit, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        {
+            GitCommandResult staged = await _runner.RunAsync(root, ["diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "-z", commit], false, cancellationToken);
+            HashSet<string> replaced = files.Select(file => file.Path).Append(AttributesFileName).ToHashSet(StringComparer.Ordinal);
+            return staged.Output.Split('\0').FirstOrDefault(replaced.Contains);
+        }
+
         // Without the rules in the folder, the large files would look changed.
         private async Task WriteAttributesFileAsync(string root)
         {
+            GitCommandResult tracked = await _runner.RunAsync(root, _trackedAttributesArguments, false, CancellationToken.None);
+            if (tracked.Output.Length == 0)
+            {
+                // Another program committed without the rules or switched the branch just now, so there is nothing to write.
+                return;
+            }
+
             GitCommandResult result = await RunWithRetryAsync(root, _writeAttributesArguments, CancellationToken.None);
             if (result.ExitCode != 0)
             {
