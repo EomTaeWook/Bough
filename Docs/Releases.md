@@ -1,5 +1,21 @@
 # 릴리스
 
+## v1.0.38 정식 릴리스 게시 완료
+
+- 게시일 2027-01-02 (KST)
+- 태그 및 배포 소스 `619450ffa3dbbf6b3cf342ce822d5906d7d3d69c`
+- Windows x64 자체 포함 EXE, macOS Apple Silicon·Intel 자체 포함 앱 ZIP
+- [릴리스 정보](https://github.com/EomTaeWook/Bough/releases/tag/v1.0.38)
+- [Bough-v1.0.38-win-x64.exe](https://github.com/EomTaeWook/Bough/releases/download/v1.0.38/Bough-v1.0.38-win-x64.exe) · 104741941바이트 · GitHub digest `sha256:7028027ebc2bfc33f0d2596951a480e68caed67f754e7ed3195c4dac8fa0a753`
+- [Bough-v1.0.38-osx-arm64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.38/Bough-v1.0.38-osx-arm64.app.zip) · 44928353바이트 · GitHub digest `sha256:3be9a1700171f5c703d04dbdd62c5a586b285b3c565034fbedecc78490878f69`
+- [Bough-v1.0.38-osx-x64.app.zip](https://github.com/EomTaeWook/Bough/releases/download/v1.0.38/Bough-v1.0.38-osx-x64.app.zip) · 46939404바이트 · GitHub digest `sha256:21cdd982053be067cc35fb5aa14f3891779f770ebd22c4c727a84cfb63b75a28`
+
+**Git LFS로 바꾸고 Push**의 마지막 순간에 다른 프로그램이 커밋하면 큰 파일을 일반 파일로 되돌리는 변경이 스테이징된 채 남을 수 있던 문제를 고쳤다. 되돌리기 전에 현재 커밋과 스테이징 정보를 비교하고, 이미 같으면 `.gitattributes`만 맞춘다. 첫 Push가 도착한 뒤 Git을 실행하지 못해도 Push 실패로 표시하지 않고 upstream 연결 실패로 알린다.
+
+경로에 쉼표가 있으면 LFS 규칙에 `?`로 적히고, 바꾸기가 끝날 무렵 다른 프로그램이 저장한 `.gitattributes` 수정은 사라질 수 있다.
+
+세 플랫폼의 배포 파일을 제작했다. 이 버전 소스의 Windows 개발 빌드를 임시 저장소와 격리된 설정으로, 실제 창을 띄우지 않고 메인 화면을 메모리에 그려 확인했다. 실제 창, GitHub로 보내는 실제 Push와 Git LFS 전송, 배포 파일 실행, macOS 실행, 실제 업데이트 설치는 확인하지 않았다. macOS 파일은 Developer ID 서명·Apple 공증 없이 게시했다.
+
 ## v1.0.37 정식 릴리스 게시 완료
 
 - 게시일 2027-01-02 (KST)
