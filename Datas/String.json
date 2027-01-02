@@ -7951,9 +7951,9 @@
   },
   {
     "Id": 3426,
-    "Name": "LfsStageUpdateFailed",
-    "Kor": "커밋은 Git LFS로 바꿨지만 스테이징 정보를 맞추지 못해 Push하지 않았습니다. 파일 내용은 그대로입니다. 다른 프로그램의 Git 작업이 끝난 뒤 명령줄에서 git checkout HEAD -- .gitattributes와 git reset을 차례로 실행하고 다시 Push하세요.",
-    "Eng": "The commits now use Git LFS, but the staged files could not be updated, so nothing was pushed. The contents of the files did not change. When other programs are done with Git, run git checkout HEAD -- .gitattributes and then git reset on the command line, and push again."
+    "Name": "LfsAttributesWriteFailed",
+    "Kor": "커밋은 Git LFS로 바꿨지만 .gitattributes를 새로 쓰지 못해 Push하지 않았습니다. 큰 파일의 내용은 그대로입니다. 이 파일을 연 프로그램을 닫고 명령줄에서 git checkout HEAD -- .gitattributes를 실행한 뒤 다시 Push하세요.",
+    "Eng": "The commits now use Git LFS, but the new .gitattributes could not be written, so nothing was pushed. The contents of the large files did not change. Close the program that has this file open, run git checkout HEAD -- .gitattributes on the command line, and push again."
   },
   {
     "Id": 3427,
@@ -7966,5 +7966,11 @@
     "Name": "LfsConvertOtherFilesMatch",
     "Kor": "큰 파일과 이름이 비슷한 다른 파일까지 바뀌게 되어 Git LFS로 바꾸지 않았고 Push도 하지 않았습니다: {0}. 크기로 골라 바꾸려면 명령줄에서 git lfs migrate import --above=100MiB와 git lfs checkout을 차례로 실행한 뒤 다시 Push하세요.",
     "Eng": "The files were not moved to Git LFS and nothing was pushed because other files with similar names would move too: {0}. To choose the files by size instead, run git lfs migrate import --above=100MiB and then git lfs checkout on the command line, and push again."
+  },
+  {
+    "Id": 3429,
+    "Name": "RemotePushCompletedWithoutUpstream",
+    "Kor": "{0} · upstream은 연결하지 못했습니다. 다음 Push에서 대상을 다시 고르세요.",
+    "Eng": "{0} · The upstream could not be linked. Choose the destination again at the next push."
   }
 ]

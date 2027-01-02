@@ -1294,7 +1294,7 @@ namespace Bough.Core.Git
         }
 
         // submodulePush is needed when the target was read with the submodules.
-        public async Task<bool> PushAsync(GitRepository repository, GitRemoteState expected, GitPushTarget target, bool firstPushConfirmed, GitSubmodulePush submodulePush = null, string expectedCommitHash = null, CancellationToken cancellationToken = default)
+        public async Task<GitPushResult> PushAsync(GitRepository repository, GitRemoteState expected, GitPushTarget target, bool firstPushConfirmed, GitSubmodulePush submodulePush = null, string expectedCommitHash = null, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(target);
             GitRemoteState current = await VerifyStateAsync(repository, expected, cancellationToken);
@@ -1320,7 +1320,7 @@ namespace Bough.Core.Git
             bool destinationChanged = firstPush == true || remote != current.UpstreamRemote || branch != current.UpstreamBranch;
             if (destinationChanged == false && current.Ahead == 0)
             {
-                return false;
+                return new GitPushResult(false);
             }
 
             await VerifyBranchNameAsync(repository, branch, cancellationToken);
@@ -1351,25 +1351,35 @@ namespace Bough.Core.Git
             {
                 throw await CreateCommandFailureAsync("RemotePushFailed", repository, remote, branch, result, cancellationToken);
             }
-            if (firstPush == true)
+            if (firstPush == false)
             {
-                await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
+                return new GitPushResult(true);
             }
-            return true;
+
+            GitCommandResult upstream = await SetUpstreamAsync(repository.RootPath, current.BranchName, remote, branch);
+            if (upstream.ExitCode == 0)
+            {
+                return new GitPushResult(true);
+            }
+            // The commits have arrived, so this is not a failed push. Without an upstream, the next push asks for the target again.
+            return new GitPushResult(true, await SanitizeErrorAsync(repository, remote, upstream, CancellationToken.None));
         }
 
         // Git links the upstream with a push only when the push names the branch and not a commit.
-        // The commits have arrived, so a failure here is not a failed push. Without an upstream, the next push asks for the target again.
-        private async Task SetUpstreamAsync(string root, string localBranch, string remote, string branch)
+        private async Task<GitCommandResult> SetUpstreamAsync(string root, string localBranch, string remote, string branch)
         {
             GitCommandResult result = await _runner.RunAsync(root, ["branch", "--quiet", $"--set-upstream-to=refs/remotes/{remote}/{branch}", localBranch], true, CancellationToken.None);
             if (result.ExitCode == 0)
             {
-                return;
+                return result;
             }
             // A clone of one branch does not follow the other branches of the remote, so there is nothing to name above.
-            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.remote", remote], true, CancellationToken.None);
-            await _runner.RunAsync(root, ["config", $"branch.{localBranch}.merge", $"refs/heads/{branch}"], true, CancellationToken.None);
+            result = await _runner.RunAsync(root, ["config", $"branch.{localBranch}.remote", remote], true, CancellationToken.None);
+            if (result.ExitCode != 0)
+            {
+                return result;
+            }
+            return await _runner.RunAsync(root, ["config", $"branch.{localBranch}.merge", $"refs/heads/{branch}"], true, CancellationToken.None);
         }
 
         private async Task VerifyPushAddressesAsync(GitRepository repository, string remote, GitPushTarget target, CancellationToken cancellationToken)

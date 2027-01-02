@@ -438,10 +438,10 @@ namespace Bough.App.Presenters
                     }
                 }
 
-                bool pushed;
+                GitPushResult result;
                 try
                 {
-                    pushed = await Task.Run(() => _service.PushAsync(repository, state, target, targetConfirmed, submodulePush, expectedCommitHash, token), token);
+                    result = await Task.Run(() => _service.PushAsync(repository, state, target, targetConfirmed, submodulePush, expectedCommitHash, token), token);
                 }
                 catch (Exception exception) when (submodulePush?.SentPaths.Count > 0)
                 {
@@ -451,7 +451,7 @@ namespace Bough.App.Presenters
                 {
                     ShowSubmodulePush(request, string.Empty);
                 }
-                if (pushed == false)
+                if (result.HasSent == false)
                 {
                     return new OperationExecutionResult(new LocalizedText("RemotePushNoNewCommits"), RemoteOperationOutcome.NoNewCommits);
                 }
@@ -464,7 +464,11 @@ namespace Bough.App.Presenters
                 {
                     completion = new LocalizedText("RemotePushCompletedWithLfs", completion, rejectedPaths);
                 }
-                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded);
+                if (result.UpstreamError != null)
+                {
+                    completion = new LocalizedText("RemotePushCompletedWithoutUpstream", completion);
+                }
+                return new OperationExecutionResult(completion, RemoteOperationOutcome.Succeeded, result.UpstreamError ?? string.Empty);
             }, cancellationToken);
         }
 

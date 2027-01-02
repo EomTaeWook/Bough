@@ -29,7 +29,9 @@ namespace Bough.Core.Git
         private static readonly string[] _locationArguments = new string[] { "rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "objects", "--git-path", "shallow", "--show-object-format" };
         private static readonly string[] _referenceArguments = new string[] { "for-each-ref", "--format=%(objectname) %(*objectname) %(refname) %(worktreepath)", "refs/heads", "refs/tags" };
         private static readonly string[] _storageArguments = new string[] { "config", "--get", "--type=path", "lfs.storage" };
-        private static readonly string[] _currentBranchArguments = new string[] { "symbolic-ref", "-q", "HEAD" };
+        private static readonly string[] _headArguments = new string[] { "rev-parse", "HEAD", "--symbolic-full-name", "HEAD" };
+        private static readonly string[] _writeAttributesArguments = new string[] { "checkout-index", "-f", "-q", "--", AttributesFileName };
+        private static readonly string[] _refreshIndexArguments = new string[] { "update-index", "-q", "--refresh" };
         private readonly GitCommandRunner _runner;
 
         public GitLfsService(GitCommandRunner runner)
@@ -152,23 +154,38 @@ namespace Bough.Core.Git
 
                 string newObjects = string.Join('\n', newReferences.Values.Concat(sentCommits.Select(hash => "^" + hash)));
                 await _runner.RunWithInputAsync(scratch, ["--git-dir=" + scratch, "pack-objects", "-q", "--revs", "--local", Path.Combine(locations[1], "pack", "pack")], newObjects, cancellationToken);
-                GitCommandResult head = await _runner.RunQueryAsync(root, _currentBranchArguments, cancellationToken);
-                if (head.Output.Trim() != branchReference)
+                await VerifyUnchangedAsync(root, branchReference, commit, cancellationToken);
+                await StageNewFilesAsync(root, branchReference, commit, newCommit, files, cancellationToken);
+                try
                 {
-                    throw new GitException("LfsConvertBranchChanged", null, Array.Empty<object>());
+                    await VerifyUnchangedAsync(root, branchReference, commit, cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await MoveReferencesAsync(root, branchReference, references, newReferences);
                 }
-                await VerifyAttributesFileAsync(root, commit, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                // A stop between these two steps would leave the old files staged, so they always end.
-                await MoveReferencesAsync(root, branchReference, references, newReferences);
-                await StageNewFilesAsync(root, files);
+                catch
+                {
+                    // The branch is still on the old files. If this fails too, the new ones stay staged and nothing is lost.
+                    await RunWithRetryAsync(root, CreateIndexArguments(newCommit, commit), CancellationToken.None);
+                    throw;
+                }
+                await WriteAttributesFileAsync(root);
                 return newCommit;
             }
             finally
             {
                 DeleteScratchRepository(scratch);
             }
+        }
+
+        // Another program can commit, switch the branch or write the rules while the commits are made.
+        private async Task VerifyUnchangedAsync(string root, string branchReference, string commit, CancellationToken cancellationToken)
+        {
+            GitCommandResult head = await _runner.RunAsync(root, _headArguments, true, cancellationToken);
+            if (head.Output.Trim() != commit + "\n" + branchReference)
+            {
+                throw new GitException("LfsConvertBranchChanged", null, Array.Empty<object>());
+            }
+            await VerifyAttributesFileAsync(root, commit, cancellationToken);
         }
 
         // The new rules are written into this file, so changes that the user made in it would be lost.
@@ -289,32 +306,61 @@ namespace Bough.Core.Git
             }
         }
 
-        // The branch has other files for these paths now. Without this step they would look like staged changes back to the old ones.
-        private async Task StageNewFilesAsync(string root, IReadOnlyList<GitLargeFileCandidate> files)
+        // Replaces the staged files of one commit with those of the other and leaves everything else that is staged.
+        // Git replaces all of them or none. It replaces none when one of them was staged differently in the meantime.
+        private static string[] CreateIndexArguments(string fromCommit, string toCommit)
         {
-            // Git needs the rules in this file to see that the large files are the same.
-            await RunWithIndexAsync(root, ["-c", "submodule.recurse=false", "checkout", "-q", "HEAD", "--", AttributesFileName]);
-            foreach (GitLargeFileCandidate[] batch in files.Chunk(_fileBatchSize))
-            {
-                await RunWithIndexAsync(root, ["--literal-pathspecs", "-c", "submodule.recurse=false", "reset", "HEAD", "--", .. batch.Select(file => file.Path)]);
-            }
+            return ["-c", "submodule.recurse=false", "read-tree", "-i", "-m", fromCommit, toCommit];
         }
 
-        // Another program, such as an editor that reads the status, can hold the index for a moment.
-        private async Task RunWithIndexAsync(string root, string[] arguments)
+        // Runs before the branch moves. What the user staged in the meantime can be the only copy, so it stops this work.
+        private async Task StageNewFilesAsync(string root, string branchReference, string commit, string newCommit, IReadOnlyList<GitLargeFileCandidate> files, CancellationToken cancellationToken)
+        {
+            GitCommandResult result = await RunWithRetryAsync(root, CreateIndexArguments(commit, newCommit), cancellationToken);
+            if (result.ExitCode == 0)
+            {
+                return;
+            }
+
+            await VerifyUnchangedAsync(root, branchReference, commit, cancellationToken);
+            GitCommandResult staged = await _runner.RunAsync(root, ["diff", "--cached", "--name-only", "--no-renames", "--no-ext-diff", "-z", commit], false, cancellationToken);
+            HashSet<string> replaced = files.Select(file => file.Path).Append(AttributesFileName).ToHashSet(StringComparer.Ordinal);
+            string changed = staged.Output.Split('\0').FirstOrDefault(replaced.Contains);
+            if (changed != null)
+            {
+                throw new GitException("LfsConvertUncommittedChanges", null, changed);
+            }
+            throw new GitRemoteOperationException("LfsConvertFailed", (result.Output + result.Error).Trim());
+        }
+
+        // Without the rules in the folder, the large files would look changed.
+        private async Task WriteAttributesFileAsync(string root)
+        {
+            GitCommandResult result = await RunWithRetryAsync(root, _writeAttributesArguments, CancellationToken.None);
+            if (result.ExitCode != 0)
+            {
+                throw new GitRemoteOperationException("LfsAttributesWriteFailed", (result.Output + result.Error).Trim());
+            }
+            // Keeps Git from reading the large files again each time it lists the changes. The list is also right without it.
+            await RunWithRetryAsync(root, _refreshIndexArguments, CancellationToken.None);
+        }
+
+        // Another program, such as an editor that reads the status, can hold the index or a file for a moment.
+        private async Task<GitCommandResult> RunWithRetryAsync(string root, string[] arguments, CancellationToken cancellationToken)
         {
             for (int attempt = 1; true; attempt++)
             {
+                // A command that is stopped while it writes the index would leave its lock behind.
                 GitCommandResult result = await _runner.RunAsync(root, arguments, true, CancellationToken.None);
                 if (result.ExitCode == 0)
                 {
-                    return;
+                    return result;
                 }
                 if (attempt == _indexAttemptCount)
                 {
-                    throw new GitRemoteOperationException("LfsStageUpdateFailed", (result.Output + result.Error).Trim());
+                    return result;
                 }
-                await Task.Delay(_indexRetryMilliseconds);
+                await Task.Delay(_indexRetryMilliseconds, cancellationToken);
             }
         }
 
