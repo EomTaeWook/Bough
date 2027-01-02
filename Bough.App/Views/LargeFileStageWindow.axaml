@@ -2,36 +2,44 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:git="using:Bough.Core.Git.Models"
         x:Class="Bough.App.Views.LargeFileStageWindow"
-        Width="620" Height="440" MinWidth="420" MinHeight="300"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource BoughBrushCanvas}">
+        Width="620" Height="440" MinWidth="420" MinHeight="380"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="{DynamicResource BoughBrushCanvas}">
   <Window.Styles>
     <Style Selector="Button">
       <Setter Property="MinHeight" Value="32" />
       <Setter Property="MinWidth" Value="80" />
-      <Setter Property="CornerRadius" Value="6" />
     </Style>
-    <Style Selector="Button.primary">
-      <Setter Property="Background" Value="{DynamicResource BoughBrushAccent}" />
-      <Setter Property="Foreground" Value="{DynamicResource BoughBrushAccentText}" />
+    <Style Selector="Button#LfsButton:not(.primary)">
+      <Setter Property="BorderBrush" Value="{DynamicResource BoughBrushAccent}" />
+      <Setter Property="Foreground" Value="{DynamicResource BoughBrushAccent}" />
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="12,8" />
     </Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource BoughBrushSelection}" />
     </Style>
   </Window.Styles>
-  <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="16">
-    <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource BoughBrushText}" TextWrapping="Wrap" />
-    <TextBlock x:Name="Description" Grid.Row="1" Foreground="{DynamicResource BoughBrushTextMuted}" TextWrapping="Wrap" />
-    <ListBox x:Name="FilesList" Grid.Row="2" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource BoughBrushInset}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="1" CornerRadius="8">
+  <Grid RowDefinitions="Auto,*,Auto" Margin="16" RowSpacing="16">
+    <StackPanel Spacing="8">
+      <TextBlock x:Name="Heading" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource BoughBrushText}" TextWrapping="Wrap" />
+      <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock x:Name="Description" Foreground="{DynamicResource BoughBrushText}" TextWrapping="Wrap" />
+      </ScrollViewer>
+    </StackPanel>
+    <ListBox x:Name="FilesList" Grid.Row="1" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource BoughBrushSurface}" BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="1" CornerRadius="8">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="git:GitLargeFileCandidate">
-          <StackPanel Margin="12,6" Spacing="4">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
             <TextBlock Text="{Binding Path}" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushText}" ToolTip.Tip="{Binding Path}" />
-            <TextBlock Text="{Binding DisplaySize}" Foreground="{DynamicResource BoughBrushWarning}" FontSize="12" />
-          </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding DisplaySize}" Foreground="{DynamicResource BoughBrushWarning}"
+                       FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </Grid>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
-    <WrapPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" ItemSpacing="8" LineSpacing="8">
+    <WrapPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" ItemsAlignment="End" ItemSpacing="8" LineSpacing="8">
       <Button x:Name="CancelButton" Click="CancelClicked" IsCancel="True" />
       <Button x:Name="LfsButton" Click="LfsClicked" />
       <Button x:Name="ContinueButton" Click="ContinueClicked" Classes="primary" />

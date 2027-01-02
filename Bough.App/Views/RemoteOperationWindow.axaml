@@ -1,29 +1,39 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:converters="using:Avalonia.Data.Converters"
         xmlns:vm="using:Bough.App.ViewModels"
         x:Class="Bough.App.Views.RemoteOperationWindow"
         x:DataType="vm:RemoteOperationsViewModel"
         Width="560" Height="300" MinWidth="420" MinHeight="240"
         CanResize="True" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource BoughBrushCanvas}">
-  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="16" Margin="16">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12" Margin="16">
     <TextBlock x:Name="OperationNameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
                Foreground="{DynamicResource BoughBrushText}" />
     <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="12">
-        <StackPanel Spacing="8">
-          <SelectableTextBlock x:Name="TargetText" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushTextMuted}" />
-          <TextBlock x:Name="OutcomeText" Text="{Binding OperationOutcomeText}" FontWeight="SemiBold" TextWrapping="Wrap"
-                     Foreground="{DynamicResource BoughBrushAccent}" />
-          <TextBlock x:Name="QueueStatusText" Foreground="{DynamicResource BoughBrushTextMuted}" FontSize="12" TextWrapping="Wrap" />
-          <StackPanel Spacing="8" IsVisible="{Binding IsBusy}">
-            <TextBlock Text="{Binding OperationStageText}" Foreground="{DynamicResource BoughBrushText}" TextWrapping="Wrap" />
-            <TextBlock x:Name="TransferStatusBlock" Text="{Binding TransferStatusText}" TextWrapping="Wrap"
-                       Foreground="{DynamicResource BoughBrushTextMuted}" FontSize="12" />
-            <TextBlock x:Name="ElapsedText" Foreground="{DynamicResource BoughBrushTextSubtle}" FontSize="12" />
+        <Border BorderBrush="{DynamicResource BoughBrushBorder}" BorderThickness="0,0,0,1" Padding="0,0,0,12">
+          <StackPanel Spacing="8">
+            <SelectableTextBlock x:Name="TargetText" TextWrapping="Wrap" Foreground="{DynamicResource BoughBrushText}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock x:Name="OutcomeText" Text="{Binding OperationOutcomeText}" FontWeight="SemiBold" TextWrapping="Wrap"
+                         Foreground="{DynamicResource BoughBrushAccent}" />
+              <TextBlock x:Name="ElapsedText" Grid.Column="1" IsVisible="{Binding IsBusy}" VerticalAlignment="Center"
+                         Foreground="{DynamicResource BoughBrushTextMuted}" FontSize="12" />
+            </Grid>
+            <TextBlock x:Name="QueueStatusText" Foreground="{DynamicResource BoughBrushTextMuted}" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{ReflectionBinding #QueueStatusText.Text, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+            <StackPanel Spacing="8" IsVisible="{Binding IsBusy}">
+              <TextBlock Text="{Binding OperationStageText}" Foreground="{DynamicResource BoughBrushText}" TextWrapping="Wrap"
+                         IsVisible="{Binding OperationStageText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}" />
+              <TextBlock x:Name="TransferStatusBlock" Text="{Binding TransferStatusText}" TextWrapping="Wrap"
+                         IsVisible="{Binding TransferStatusText, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
+                         Foreground="{DynamicResource BoughBrushTextMuted}" FontSize="12" />
+            </StackPanel>
           </StackPanel>
-        </StackPanel>
+        </Border>
         <SelectableTextBlock x:Name="ResultText" Text="{Binding StatusText}" TextWrapping="Wrap"
+                             IsVisible="{ReflectionBinding #ResultText.Text, Converter={x:Static converters:StringConverters.IsNotNullOrEmpty}}"
                              Foreground="{DynamicResource BoughBrushText}" />
         <Expander x:Name="DetailsExpander" IsExpanded="False" IsVisible="{Binding HasOperationDiagnostic}" HorizontalAlignment="Stretch">
           <TextBox Text="{Binding OperationDetailsText, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True"
